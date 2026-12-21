@@ -1,0 +1,1051 @@
+
+import 'dart:io';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:image_cropper/image_cropper.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../../core/database/app_database.dart';
+import '../../../../core/theme/app_colors.dart';
+import 'settings_page.dart';
+
+class ProfilePage extends StatefulWidget {
+  final AppDatabase database;
+
+  const ProfilePage({super.key, required this.database});
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage>
+    with SingleTickerProviderStateMixin {
+  final ImagePicker _picker = ImagePicker();
+  final ImageCropper _cropper = ImageCropper();
+  final SupabaseClient _supabase = Supabase.instance.client;
+
+  late final String? userId;
+  late final TabController _tabController;
+
+  String name = 'Your Name';
+  String username = 'username';
+  String bio = 'Welcome to my world on HolagramX.';
+
+  String? imagePath;
+  String? avatarUrl;
+
+  bool isLoading = true;
+  bool isRefreshing = false;
+  bool isUploadingAvatar = false;
+
+  List<Map<String, dynamic>> posts = [];
+  int followersCount = 0;
+  int followingCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+
+    userId = _supabase.auth.currentUser?.id;
+    _tabController = TabController(length: 2, vsync: this);
+
+    loadProfile();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  Future<void> loadProfile() async {
+    if (userId == null) {
+      if (mounted) setState(() => isLoading = false);
+      return;
+    }
+
+    try {
+      // Keep local data as a fallback.
+      final localProfiles = await (widget.database.select(
+        widget.database.userProfiles,
+      )..where((profile) => profile.id.equals(userId!))).get();
+
+      if (localProfiles.isNotEmpty) {
+        final profile = localProfiles.first;
+        name = profile.name;
+        username = profile.username;
+        bio = profile.bio;
+        imagePath = profile.imagePath;
+      }
+
+      // Supabase is the main source for online profile information.
+      final onlineProfile = await _supabase
+          .from('profiles')
+          .select('full_name, username, bio, avatar_url')
+          .eq('id', userId!)
+          .maybeSingle();
+
+      if (onlineProfile != null) {
+        name = (onlineProfile['full_name'] ?? name).toString();
+        username = (onlineProfile['username'] ?? username).toString();
+        bio = (onlineProfile['bio'] ?? bio).toString();
+
+        final onlineAvatar = onlineProfile['avatar_url']?.toString();
+
+        if (onlineAvatar != null && onlineAvatar.isNotEmpty) {
+          avatarUrl = onlineAvatar;
+        }
+      }
+
+      await loadRemoteData();
+    } catch (e) {
+      debugPrint('Load profile error: $e');
+    }
+
+    if (mounted) {
+      setState(() => isLoading = false);
+    }
+  }
+
+  Future<void> loadRemoteData() async {
+    if (userId == null) return;
+
+    final results = await Future.wait([
+      _supabase
+          .from('posts')
+          .select(
+            'id, user_id, caption, media_path, media_type, created_at',
+          )
+          .eq('user_id', userId!)
+          .order('created_at', ascending: false),
+
+      _supabase
+          .from('follows')
+          .select('id')
+          .eq('following_id', userId!),
+
+      _supabase
+          .from('follows')
+          .select('id')
+          .eq('follower_id', userId!),
+    ]);
+
+    final onlinePosts = List<Map<String, dynamic>>.from(
+      results[0] as List,
+    );
+
+    followersCount = (results[1] as List).length;
+    followingCount = (results[2] as List).length;
+
+    for (final post in onlinePosts) {
+      final mediaPath = (post['media_path'] ?? '').toString();
+
+      post['media_url'] = mediaPath.isEmpty
+          ? ''
+          : _supabase.storage
+              .from('post-media')
+              .getPublicUrl(mediaPath);
+    }
+
+    posts = onlinePosts;
+  }
+
+  Future<void> refreshProfile() async {
+    if (isRefreshing) return;
+
+    setState(() => isRefreshing = true);
+
+    try {
+      final onlineProfile = await _supabase
+          .from('profiles')
+          .select('full_name, username, bio, avatar_url')
+          .eq('id', userId!)
+          .maybeSingle();
+
+      if (onlineProfile != null) {
+        name = (onlineProfile['full_name'] ?? name).toString();
+        username = (onlineProfile['username'] ?? username).toString();
+        bio = (onlineProfile['bio'] ?? bio).toString();
+
+        final url = onlineProfile['avatar_url']?.toString();
+        avatarUrl = (url != null && url.isNotEmpty) ? url : null;
+      }
+
+      await loadRemoteData();
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not refresh profile: $e')),
+      );
+    }
+
+    if (mounted) {
+      setState(() => isRefreshing = false);
+    }
+  }
+
+  Future<void> saveProfile() async {
+    if (userId == null) return;
+
+    // Preserve local profile data.
+    await (widget.database.update(widget.database.userProfiles)
+          ..where((profile) => profile.id.equals(userId!)))
+        .write(
+      UserProfilesCompanion(
+        name: Value(name),
+        username: Value(username),
+        bio: Value(bio),
+        imagePath: Value(imagePath),
+      ),
+    );
+
+    // Save profile information online.
+    await _supabase.from('profiles').update({
+      'full_name': name,
+      'username': username,
+      'bio': bio,
+      'avatar_url': avatarUrl,
+    }).eq('id', userId!);
+  }
+
+  Future<void> changeProfileImage() async {
+    if (userId == null || isUploadingAvatar) return;
+
+    try {
+      final XFile? image = await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 90,
+        maxWidth: 2000,
+      );
+
+      if (image == null || !mounted) return;
+
+      final CroppedFile? croppedImage = await _cropper.cropImage(
+        sourcePath: image.path,
+        compressFormat: ImageCompressFormat.jpg,
+        compressQuality: 90,
+        aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: 'Edit Profile Picture',
+            toolbarColor: AppColors.background,
+            toolbarWidgetColor: AppColors.mint,
+            activeControlsWidgetColor: AppColors.mint,
+            backgroundColor: AppColors.background,
+            cropFrameColor: AppColors.mint,
+            cropGridColor: AppColors.mint,
+            initAspectRatio: CropAspectRatioPreset.square,
+            lockAspectRatio: true,
+          ),
+          IOSUiSettings(
+            title: 'Edit Profile Picture',
+            aspectRatioLockEnabled: true,
+            resetAspectRatioEnabled: false,
+          ),
+        ],
+      );
+
+      if (croppedImage == null || !mounted) return;
+
+      setState(() => isUploadingAvatar = true);
+
+      // Keep a local copy as a fallback.
+      final directory = await getApplicationDocumentsDirectory();
+      final newPath = '${directory.path}/profile_$userId.jpg';
+
+      final savedImage = await File(croppedImage.path).copy(newPath);
+
+      // Verify the authenticated user before uploading.
+      final authenticatedUserId = _supabase.auth.currentUser?.id;
+
+      if (authenticatedUserId == null) {
+        throw Exception(
+          'You must be signed in to upload a profile picture.',
+        );
+      }
+
+      if (authenticatedUserId != userId) {
+        throw Exception(
+          'User session mismatch. Please sign in again.',
+        );
+      }
+
+      // Create a unique path inside the authenticated user's folder.
+      final fileName =
+          '${DateTime.now().microsecondsSinceEpoch}.jpg';
+
+      final storagePath = '$authenticatedUserId/$fileName';
+
+      debugPrint('Authenticated user: $authenticatedUserId');
+      debugPrint('Avatar storage path: $storagePath');
+
+      // Upload to Supabase Storage.
+      await _supabase.storage.from('avatars').upload(
+        storagePath,
+        savedImage,
+        fileOptions: const FileOptions(
+          contentType: 'image/jpeg',
+          upsert: false,
+        ),
+      );
+
+      // Get the public URL.
+      final newAvatarUrl = _supabase.storage
+          .from('avatars')
+          .getPublicUrl(storagePath);
+
+      // Save the new online avatar URL.
+      await _supabase.from('profiles').update({
+        'avatar_url': newAvatarUrl,
+      }).eq('id', authenticatedUserId);
+
+      if (!mounted) return;
+
+      setState(() {
+        imagePath = savedImage.path;
+        avatarUrl = newAvatarUrl;
+      });
+
+      // Preserve the local profile too.
+      await saveProfile();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Profile picture uploaded successfully!'),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Profile picture upload error: $e');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not upload profile picture: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => isUploadingAvatar = false);
+      }
+    }
+  }
+
+  ImageProvider? get profileImageProvider {
+    if (avatarUrl != null && avatarUrl!.isNotEmpty) {
+      return NetworkImage(avatarUrl!);
+    }
+
+    if (imagePath != null && File(imagePath!).existsSync()) {
+      return FileImage(File(imagePath!));
+    }
+
+    return null;
+  }
+
+  void showProfileImage() {
+    final provider = profileImageProvider;
+
+    if (provider == null) {
+      changeProfileImage();
+      return;
+    }
+
+    showDialog(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.95),
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(12),
+          child: Stack(
+            alignment: Alignment.topRight,
+            children: [
+              Center(
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 4,
+                  child: Image(
+                    image: provider,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const Icon(
+                        Icons.broken_image,
+                        color: AppColors.muted,
+                        size: 70,
+                      );
+                    },
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                icon: const Icon(
+                  Icons.close,
+                  color: Colors.white,
+                  size: 30,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> editProfile() async {
+    final result = await showDialog<_ProfileEditResult>(
+      context: context,
+      builder: (dialogContext) {
+        return _EditProfileDialog(
+          name: name,
+          username: username,
+          bio: bio,
+        );
+      },
+    );
+
+    if (result == null || !mounted) return;
+
+    final newName = result.name.trim();
+    final newUsername = result.username
+        .trim()
+        .replaceAll(' ', '')
+        .replaceAll('@', '');
+    final newBio = result.bio.trim();
+
+    if (newUsername.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Username is required!')),
+      );
+      return;
+    }
+
+    final oldName = name;
+    final oldUsername = username;
+    final oldBio = bio;
+
+    setState(() {
+      name = newName.isNotEmpty ? newName : name;
+      username = newUsername;
+      bio = newBio;
+    });
+
+    try {
+      await saveProfile();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Profile updated successfully!'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        name = oldName;
+        username = oldUsername;
+        bio = oldBio;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not update profile: $e')),
+      );
+    }
+  }
+
+  void shareProfile() {
+    Clipboard.setData(
+      ClipboardData(text: 'HolagramX profile: @$username'),
+    );
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Profile information copied!')),
+    );
+  }
+
+  void openPost(Map<String, dynamic> post) {
+    final mediaType = (post['media_type'] ?? 'image').toString();
+    final mediaUrl = (post['media_url'] ?? '').toString();
+    final caption = (post['caption'] ?? '').toString();
+
+    showDialog(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.85),
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: AppColors.surface,
+          insetPadding: const EdgeInsets.all(16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      buildSmallAvatar(),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '@$username',
+                          style: const TextStyle(
+                            color: AppColors.ivory,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(dialogContext),
+                        icon: const Icon(
+                          Icons.close,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (mediaType == 'video')
+                  Container(
+                    width: double.infinity,
+                    height: 300,
+                    color: Colors.black,
+                    child: const Center(
+                      child: Icon(
+                        Icons.play_circle_outline,
+                        color: AppColors.mint,
+                        size: 75,
+                      ),
+                    ),
+                  )
+                else if (mediaUrl.isNotEmpty)
+                  Image.network(
+                    mediaUrl,
+                    width: double.infinity,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return brokenMedia();
+                    },
+                  )
+                else
+                  brokenMedia(),
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.cloud_done_outlined,
+                            color: AppColors.mint,
+                            size: 22,
+                          ),
+                          SizedBox(width: 7),
+                          Text(
+                            'Published post',
+                            style: TextStyle(
+                              color: AppColors.ivory,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (caption.trim().isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          caption,
+                          style: const TextStyle(
+                            color: AppColors.ivory,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget brokenMedia() {
+    return Container(
+      height: 250,
+      color: AppColors.surfaceLight,
+      child: const Center(
+        child: Icon(
+          Icons.broken_image_outlined,
+          color: AppColors.muted,
+          size: 50,
+        ),
+      ),
+    );
+  }
+
+  Widget buildSmallAvatar() {
+    return CircleAvatar(
+      radius: 18,
+      backgroundColor: AppColors.surfaceLight,
+      backgroundImage: profileImageProvider,
+      child: profileImageProvider == null
+          ? const Icon(Icons.person, color: AppColors.mint)
+          : null,
+    );
+  }
+
+  Widget buildStat(String value, String label) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: const TextStyle(
+            color: AppColors.ivory,
+            fontSize: 19,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          label,
+          style: const TextStyle(
+            color: AppColors.muted,
+            fontSize: 12,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget buildProfileImage() {
+    return GestureDetector(
+      onTap: showProfileImage,
+      child: Stack(
+        children: [
+          CircleAvatar(
+            radius: 43,
+            backgroundColor: AppColors.surfaceLight,
+            backgroundImage: profileImageProvider,
+            child: profileImageProvider == null
+                ? const Icon(
+                    Icons.person,
+                    size: 48,
+                    color: AppColors.mint,
+                  )
+                : null,
+          ),
+          Positioned(
+            bottom: 0,
+            right: 0,
+            child: GestureDetector(
+              onTap: changeProfileImage,
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: const BoxDecoration(
+                  color: AppColors.mint,
+                  shape: BoxShape.circle,
+                ),
+                child: isUploadingAvatar
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.background,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.camera_alt,
+                        size: 15,
+                        color: AppColors.background,
+                      ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget emptyContent(IconData icon, String message) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 45, color: AppColors.mint),
+          const SizedBox(height: 12),
+          Text(
+            message,
+            style: const TextStyle(color: AppColors.muted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget buildPostGrid(List<Map<String, dynamic>> filteredPosts) {
+    if (filteredPosts.isEmpty) {
+      return emptyContent(
+        Icons.photo_library_outlined,
+        'No Posts Yet',
+      );
+    }
+
+    return GridView.builder(
+      padding: const EdgeInsets.all(3),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        crossAxisSpacing: 3,
+        mainAxisSpacing: 3,
+      ),
+      itemCount: filteredPosts.length,
+      itemBuilder: (context, index) {
+        final post = filteredPosts[index];
+        final mediaType = (post['media_type'] ?? 'image').toString();
+        final mediaUrl = (post['media_url'] ?? '').toString();
+
+        return GestureDetector(
+          onTap: () => openPost(post),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (mediaType == 'video')
+                Container(
+                  color: AppColors.surfaceLight,
+                  child: const Icon(
+                    Icons.play_circle_outline,
+                    color: AppColors.mint,
+                    size: 35,
+                  ),
+                )
+              else if (mediaUrl.isNotEmpty)
+                Image.network(
+                  mediaUrl,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      color: AppColors.surfaceLight,
+                      child: const Icon(
+                        Icons.broken_image_outlined,
+                        color: AppColors.muted,
+                      ),
+                    );
+                  },
+                )
+              else
+                Container(
+                  color: AppColors.surfaceLight,
+                  child: const Icon(
+                    Icons.broken_image_outlined,
+                    color: AppColors.muted,
+                  ),
+                ),
+              if (mediaType == 'video')
+                const Positioned(
+                  right: 6,
+                  top: 6,
+                  child: Icon(
+                    Icons.play_arrow,
+                    color: Colors.white,
+                    size: 20,
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (isLoading) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(color: AppColors.mint),
+        ),
+      );
+    }
+
+    if (userId == null) {
+      return const Scaffold(
+        body: Center(
+          child: Text(
+            'Please sign in to view your profile.',
+            style: TextStyle(color: AppColors.ivory),
+          ),
+        ),
+      );
+    }
+
+    final imagePosts = posts
+        .where((post) => post['media_type'] != 'video')
+        .toList();
+
+    final videoPosts = posts
+        .where((post) => post['media_type'] == 'video')
+        .toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          username,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        actions: [
+          IconButton(
+            onPressed: refreshProfile,
+            icon: isRefreshing
+                ? const SizedBox(
+                    width: 19,
+                    height: 19,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.mint,
+                    ),
+                  )
+                : const Icon(Icons.refresh),
+          ),
+          IconButton(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const SettingsPage(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.settings_outlined),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    buildProfileImage(),
+                    const SizedBox(width: 25),
+                    Expanded(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          buildStat(posts.length.toString(), 'Posts'),
+                          buildStat(
+                            followersCount.toString(),
+                            'Followers',
+                          ),
+                          buildStat(
+                            followingCount.toString(),
+                            'Following',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    name,
+                    style: const TextStyle(
+                      color: AppColors.ivory,
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    bio,
+                    style: const TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: editProfile,
+                        child: const Text('Edit Profile'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: shareProfile,
+                        child: const Text('Share Profile'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const Divider(color: AppColors.border),
+          TabBar(
+            controller: _tabController,
+            indicatorColor: AppColors.mint,
+            labelColor: AppColors.mint,
+            unselectedLabelColor: AppColors.muted,
+            tabs: const [
+              Tab(icon: Icon(Icons.grid_on_outlined)),
+              Tab(icon: Icon(Icons.video_library_outlined)),
+            ],
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                buildPostGrid(imagePosts),
+                buildPostGrid(videoPosts),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// --------------------------------------------------
+// Edit Profile Dialog
+// --------------------------------------------------
+
+class _ProfileEditResult {
+  final String name;
+  final String username;
+  final String bio;
+
+  const _ProfileEditResult({
+    required this.name,
+    required this.username,
+    required this.bio,
+  });
+}
+
+class _EditProfileDialog extends StatefulWidget {
+  final String name;
+  final String username;
+  final String bio;
+
+  const _EditProfileDialog({
+    required this.name,
+    required this.username,
+    required this.bio,
+  });
+
+  @override
+  State<_EditProfileDialog> createState() =>
+      _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  late final TextEditingController nameController;
+  late final TextEditingController usernameController;
+  late final TextEditingController bioController;
+
+  @override
+  void initState() {
+    super.initState();
+
+    nameController = TextEditingController(text: widget.name);
+    usernameController = TextEditingController(text: widget.username);
+    bioController = TextEditingController(text: widget.bio);
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    usernameController.dispose();
+    bioController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.surface,
+      title: const Text(
+        'Edit Profile',
+        style: TextStyle(color: AppColors.ivory),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              decoration: const InputDecoration(
+                hintText: 'Your name',
+                labelText: 'Name',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: usernameController,
+              decoration: const InputDecoration(
+                hintText: 'Username',
+                labelText: 'Username',
+                prefixText: '@',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: bioController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText: 'Your bio',
+                labelText: 'Bio',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            Navigator.pop(
+              context,
+              _ProfileEditResult(
+                name: nameController.text,
+                username: usernameController.text,
+                bio: bioController.text,
+              ),
+            );
+          },
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
