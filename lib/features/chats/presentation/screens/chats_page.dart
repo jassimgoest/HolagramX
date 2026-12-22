@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -16,76 +18,115 @@ class ChatsPage extends StatefulWidget {
 
 class _ChatsPageState extends State<ChatsPage> {
   final TextEditingController searchController = TextEditingController();
+  final Set<String> _openingUsers = <String>{};
+
+  Timer? _searchDebounce;
 
   bool isSearching = false;
   bool isLoadingSearch = false;
 
   String searchQuery = '';
+  String? searchError;
+
+  int _searchRequestId = 0;
+
   List<ChatContact> searchResults = [];
 
   String _formatTime(BuildContext context, DateTime date) {
     final now = DateTime.now();
+    final localDate = date.toLocal();
 
-    if (date.year == now.year &&
-        date.month == now.month &&
-        date.day == now.day) {
-      return TimeOfDay.fromDateTime(date).format(context);
+    if (localDate.year == now.year &&
+        localDate.month == now.month &&
+        localDate.day == now.day) {
+      return TimeOfDay.fromDateTime(localDate).format(context);
     }
 
-    if (now.difference(date).inDays == 1) {
+    final yesterday = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(const Duration(days: 1));
+
+    if (localDate.year == yesterday.year &&
+        localDate.month == yesterday.month &&
+        localDate.day == yesterday.day) {
       return 'Yesterday';
     }
 
-    return '${date.day}/${date.month}';
+    return '${localDate.day}/${localDate.month}';
   }
 
-  Future<void> _searchUsers(String value) async {
+  void _searchUsers(String value) {
     final query = value.trim();
+
+    _searchDebounce?.cancel();
+
+    final requestId = ++_searchRequestId;
 
     setState(() {
       searchQuery = query;
-    });
+      searchError = null;
 
-    if (query.isEmpty) {
-      setState(() {
+      if (query.isEmpty) {
         searchResults = [];
         isLoadingSearch = false;
-      });
-      return;
-    }
-
-    setState(() {
-      isLoadingSearch = true;
+      } else {
+        isLoadingSearch = true;
+      }
     });
 
-    final results = await widget.controller.searchUsers(query);
+    if (query.isEmpty) return;
 
-    if (!mounted || searchController.text.trim() != query) {
-      return;
-    }
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final results = await widget.controller.searchUsers(query);
 
-    setState(() {
-      searchResults = results;
-      isLoadingSearch = false;
-    });
-  }
+        if (!mounted ||
+            requestId != _searchRequestId ||
+            searchController.text.trim() != query) {
+          return;
+        }
 
-  void _toggleSearch() {
-    setState(() {
-      isSearching = !isSearching;
+        setState(() {
+          searchResults = results;
+          isLoadingSearch = false;
+        });
+      } catch (_) {
+        if (!mounted || requestId != _searchRequestId) return;
 
-      if (!isSearching) {
-        searchController.clear();
-        searchQuery = '';
-        searchResults = [];
-        isLoadingSearch = false;
+        setState(() {
+          searchResults = [];
+          searchError = 'Search failed. Please try again.';
+          isLoadingSearch = false;
+        });
       }
     });
   }
 
+  void _toggleSearch() {
+    _searchDebounce?.cancel();
+    _searchRequestId++;
+
+    setState(() {
+      isSearching = !isSearching;
+      searchController.clear();
+      searchQuery = '';
+      searchResults = [];
+      searchError = null;
+      isLoadingSearch = false;
+    });
+  }
+
   Future<void> _openContact(ChatContact contact) async {
+    if (_openingUsers.contains(contact.id)) return;
+
+    setState(() {
+      _openingUsers.add(contact.id);
+    });
+
     try {
-      ChatContact conversationContact = contact;
+      var conversationContact = contact;
 
       if (contact.conversationId == null) {
         conversationContact = await widget.controller.startConversation(
@@ -95,7 +136,7 @@ class _ChatsPageState extends State<ChatsPage> {
 
       final conversationId = conversationContact.conversationId;
 
-      if (conversationId == null) {
+      if (conversationId == null || conversationId.isEmpty) {
         throw Exception('Could not create conversation.');
       }
 
@@ -103,103 +144,232 @@ class _ChatsPageState extends State<ChatsPage> {
 
       if (!mounted) return;
 
-      Navigator.push(
+      await Navigator.push(
         context,
-        MaterialPageRoute(
+        MaterialPageRoute<void>(
           builder: (_) => ChatPage(
             contact: conversationContact,
             controller: widget.controller,
           ),
         ),
       );
-    } catch (e) {
+    } catch (error) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not open conversation: $e')),
+        SnackBar(
+          content: Text('Could not open conversation: $error'),
+          behavior: SnackBarBehavior.floating,
+        ),
       );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _openingUsers.remove(contact.id);
+        });
+      }
     }
   }
 
-  Widget _avatar(ChatContact contact) {
+  Widget _avatar(ChatContact contact, {double radius = 27}) {
     final imageUrl = contact.avatarUrl;
 
     return CircleAvatar(
-      radius: 27,
+      radius: radius,
       backgroundColor: AppColors.surfaceLight,
-      backgroundImage: imageUrl != null && imageUrl.isNotEmpty
-          ? NetworkImage(imageUrl)
-          : null,
-      child: imageUrl == null || imageUrl.isEmpty
-          ? Text(
-              contact.name.isNotEmpty ? contact.name[0].toUpperCase() : '?',
-              style: const TextStyle(
-                color: AppColors.mint,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-            )
-          : null,
+      child: ClipOval(
+        child: imageUrl != null && imageUrl.isNotEmpty
+            ? Image.network(
+                imageUrl,
+                width: radius * 2,
+                height: radius * 2,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) =>
+                    _avatarFallback(contact, radius),
+              )
+            : _avatarFallback(contact, radius),
+      ),
     );
   }
 
-  Widget _buildContact(BuildContext context, ChatContact contact) {
-    final time = _formatTime(context, contact.lastMessageAt);
-
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-      leading: _avatar(contact),
-      title: Text(
-        contact.name,
-        style: const TextStyle(
-          color: AppColors.ivory,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 5),
+  Widget _avatarFallback(ChatContact contact, double radius) {
+    return SizedBox(
+      width: radius * 2,
+      height: radius * 2,
+      child: Center(
         child: Text(
-          contact.lastMessage.isEmpty
-              ? '@${contact.username}'
-              : contact.lastMessage,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: AppColors.muted),
+          contact.name.isNotEmpty ? contact.name[0].toUpperCase() : '?',
+          style: TextStyle(
+            color: AppColors.mint,
+            fontSize: radius * .72,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       ),
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Text(
-            time,
-            style: const TextStyle(color: AppColors.muted, fontSize: 11),
-          ),
-          const SizedBox(height: 6),
-          if (contact.unreadCount > 0)
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: const BoxDecoration(
-                color: AppColors.mint,
-                shape: BoxShape.circle,
-              ),
-              child: Text(
-                '${contact.unreadCount}',
-                style: const TextStyle(
-                  color: AppColors.background,
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
+    );
+  }
+
+  Widget _contactTile(
+    BuildContext context,
+    ChatContact contact, {
+    bool searchResult = false,
+  }) {
+    final isOpening = _openingUsers.contains(contact.id);
+
+    final preview = contact.lastMessage.isNotEmpty
+        ? contact.lastMessage
+        : '@${contact.username}';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      child: Material(
+        color: AppColors.surface.withValues(alpha: .72),
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: isOpening ? null : () => _openContact(contact),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+            child: Row(
+              children: [
+                _avatar(contact, radius: 27),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        contact.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.ivory,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        preview,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
+                if (isOpening)
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.mint,
+                    ),
+                  )
+                else if (searchResult)
+                  const Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 15,
+                    color: AppColors.mint,
+                  )
+                else
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        _formatTime(context, contact.lastMessageAt),
+                        style: const TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 10,
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      if (contact.unreadCount > 0)
+                        Container(
+                          constraints: const BoxConstraints(minWidth: 19),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
+                          decoration: const BoxDecoration(
+                            color: AppColors.mint,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Text(
+                            '${contact.unreadCount}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: AppColors.background,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 68,
+              height: 68,
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: Icon(icon, color: AppColors.mint, size: 30),
+            ),
+            const SizedBox(height: 17),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.ivory,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
               ),
             ),
-        ],
+            const SizedBox(height: 7),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.muted,
+                fontSize: 13,
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
       ),
-      onTap: () => _openContact(contact),
     );
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     searchController.dispose();
     super.dispose();
   }
@@ -208,27 +378,53 @@ class _ChatsPageState extends State<ChatsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 20,
         title: isSearching
             ? TextField(
                 controller: searchController,
                 autofocus: true,
+                onChanged: _searchUsers,
                 style: const TextStyle(color: AppColors.ivory),
                 decoration: const InputDecoration(
-                  hintText: 'Search people...',
+                  hintText: 'Search by name or username',
                   border: InputBorder.none,
                   filled: false,
+                  isDense: true,
                 ),
-                onChanged: _searchUsers,
               )
-            : const Text(
-                'HOLAGRAMX',
-                style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 2),
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'MESSAGES',
+                    style: TextStyle(
+                      color: AppColors.ivory,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Your conversations',
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.normal,
+                    ),
+                  ),
+                ],
               ),
         actions: [
           IconButton(
+            tooltip: isSearching ? 'Close search' : 'Search people',
             onPressed: _toggleSearch,
-            icon: Icon(isSearching ? Icons.close : Icons.search),
+            icon: Icon(
+              isSearching ? Icons.close_rounded : Icons.search_rounded,
+              color: AppColors.mint,
+            ),
           ),
+          const SizedBox(width: 6),
         ],
       ),
       body: AnimatedBuilder(
@@ -247,51 +443,40 @@ class _ChatsPageState extends State<ChatsPage> {
               );
             }
 
+            if (searchError != null) {
+              return _emptyState(
+                icon: Icons.wifi_off_rounded,
+                title: 'Could not search',
+                subtitle: searchError!,
+              );
+            }
+
             if (searchQuery.isEmpty) {
-              return const Center(
-                child: Text(
-                  'Search by name or username',
-                  style: TextStyle(color: AppColors.muted),
-                ),
+              return _emptyState(
+                icon: Icons.person_search_rounded,
+                title: 'Find someone',
+                subtitle:
+                    'Search by a person’s name or username to start a chat.',
               );
             }
 
             if (searchResults.isEmpty) {
-              return const Center(
-                child: Text(
-                  'No users found',
-                  style: TextStyle(color: AppColors.muted),
-                ),
+              return _emptyState(
+                icon: Icons.search_off_rounded,
+                title: 'No users found',
+                subtitle: 'Try another name or username.',
               );
             }
 
             return ListView.builder(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.only(top: 12, bottom: 24),
               itemCount: searchResults.length,
               itemBuilder: (context, index) {
-                final user = searchResults[index];
-
-                return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 8,
-                  ),
-                  leading: _avatar(user),
-                  title: Text(
-                    user.name,
-                    style: const TextStyle(
-                      color: AppColors.ivory,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  subtitle: Text(
-                    '@${user.username}',
-                    style: const TextStyle(color: AppColors.muted),
-                  ),
-                  trailing: const Icon(
-                    Icons.chat_bubble_outline,
-                    color: AppColors.mint,
-                  ),
-                  onTap: () => _openContact(user),
+                return _contactTile(
+                  context,
+                  searchResults[index],
+                  searchResult: true,
                 );
               },
             );
@@ -300,19 +485,19 @@ class _ChatsPageState extends State<ChatsPage> {
           final contacts = widget.controller.contacts;
 
           if (contacts.isEmpty) {
-            return const Center(
-              child: Text(
-                'No conversations yet. Search for people to start chatting.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.muted, fontSize: 15),
-              ),
+            return _emptyState(
+              icon: Icons.forum_outlined,
+              title: 'No conversations yet',
+              subtitle: 'Search for someone and start your first conversation.',
             );
           }
 
           return ListView.builder(
+            padding: const EdgeInsets.only(top: 10, bottom: 24),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             itemCount: contacts.length,
             itemBuilder: (context, index) {
-              return _buildContact(context, contacts[index]);
+              return _contactTile(context, contacts[index]);
             },
           );
         },

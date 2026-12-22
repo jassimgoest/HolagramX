@@ -1,4 +1,3 @@
-
 import 'dart:io';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -34,19 +33,18 @@ class PostRepository {
         ? mediaPath.split('.').last.toLowerCase()
         : 'jpg';
 
-    final fileName =
-        '${DateTime.now().microsecondsSinceEpoch}.$extension';
+    final fileName = '${DateTime.now().microsecondsSinceEpoch}.$extension';
 
     final storagePath = '$userId/$fileName';
 
     try {
-      await client.storage.from('post-media').upload(
-        storagePath,
-        file,
-        fileOptions: FileOptions(
-          contentType: _getContentType(extension),
-        ),
-      );
+      await client.storage
+          .from('post-media')
+          .upload(
+            storagePath,
+            file,
+            fileOptions: FileOptions(contentType: _getContentType(extension)),
+          );
 
       await client.from('posts').insert({
         'user_id': userId,
@@ -64,18 +62,15 @@ class PostRepository {
   }
 
   Future<List<Post>> fetchPosts({String? userId}) async {
-    var query = client.from('posts').select(
-      'id, user_id, caption, media_path, media_type, created_at',
-    );
+    var query = client
+        .from('posts')
+        .select('id, user_id, caption, media_path, media_type, created_at');
 
     if (userId != null) {
       query = query.eq('user_id', userId);
     }
 
-    final response = await query.order(
-      'created_at',
-      ascending: false,
-    );
+    final response = await query.order('created_at', ascending: false);
 
     final rows = List<Map<String, dynamic>>.from(response);
 
@@ -86,44 +81,48 @@ class PostRepository {
         .toSet()
         .toList();
 
-    final postIds = rows
-        .map((row) => row['id'] as String)
-        .toList();
+    final postIds = rows.map((row) => row['id'] as String).toList();
 
-    final profilesResponse = await client
-        .from('profiles')
-        .select('id, full_name, username, avatar_url')
-        .inFilter('id', userIds);
+    // These three independent lookups run together instead of waiting
+    // for each other, reducing the time required to render the first feed.
+    final relatedRows = await Future.wait<dynamic>([
+      client
+          .from('profiles')
+          .select('id, full_name, username, avatar_url')
+          .inFilter('id', userIds),
+      client
+          .from('post_likes')
+          .select('post_id, user_id')
+          .inFilter('post_id', postIds),
+      client
+          .from('follows')
+          .select('follower_id, following_id')
+          .inFilter('following_id', userIds),
+    ]);
+
+    final profilesResponse = relatedRows[0] as List;
+    final likesResponse = relatedRows[1] as List;
+    final followsResponse = relatedRows[2] as List;
 
     final profiles = <String, Map<String, dynamic>>{};
 
     for (final profile in profilesResponse) {
-      profiles[profile['id'] as String] =
-          Map<String, dynamic>.from(profile);
+      profiles[profile['id'] as String] = Map<String, dynamic>.from(profile);
     }
-
-    final likesResponse = await client
-        .from('post_likes')
-        .select('post_id, user_id')
-        .inFilter('post_id', postIds);
 
     final likeCounts = <String, int>{};
     final likedPostIds = <String>{};
+    final signedInUserId = currentUserId;
 
     for (final like in likesResponse) {
       final id = like['post_id'] as String;
 
       likeCounts[id] = (likeCounts[id] ?? 0) + 1;
 
-      if (like['user_id'] == currentUserId) {
+      if (like['user_id'] == signedInUserId) {
         likedPostIds.add(id);
       }
     }
-
-    final followsResponse = await client
-        .from('follows')
-        .select('follower_id, following_id')
-        .inFilter('following_id', userIds);
 
     final followerCounts = <String, int>{};
     final followingUserIds = <String>{};
@@ -131,10 +130,9 @@ class PostRepository {
     for (final follow in followsResponse) {
       final followedId = follow['following_id'] as String;
 
-      followerCounts[followedId] =
-          (followerCounts[followedId] ?? 0) + 1;
+      followerCounts[followedId] = (followerCounts[followedId] ?? 0) + 1;
 
-      if (follow['follower_id'] == currentUserId) {
+      if (follow['follower_id'] == signedInUserId) {
         followingUserIds.add(followedId);
       }
     }
@@ -151,14 +149,10 @@ class PostRepository {
         caption: row['caption'] as String? ?? '',
         mediaPath: mediaPath,
         mediaType: row['media_type'] as String? ?? 'image',
-        createdAt: DateTime.parse(
-          row['created_at'] as String,
-        ).toLocal(),
+        createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
         likesCount: likeCounts[id] ?? 0,
         followersCount: followerCounts[ownerId] ?? 0,
-        mediaUrl: client.storage
-            .from('post-media')
-            .getPublicUrl(mediaPath),
+        mediaUrl: client.storage.from('post-media').getPublicUrl(mediaPath),
         fullName: profile['full_name'] as String? ?? '',
         username: profile['username'] as String? ?? '',
         avatarUrl: profile['avatar_url'] as String?,
@@ -223,11 +217,7 @@ class PostRepository {
       throw Exception('Post not found or you do not own it.');
     }
 
-    await client
-        .from('posts')
-        .delete()
-        .eq('id', postId)
-        .eq('user_id', userId);
+    await client.from('posts').delete().eq('id', postId).eq('user_id', userId);
 
     final mediaPath = response['media_path'] as String?;
 

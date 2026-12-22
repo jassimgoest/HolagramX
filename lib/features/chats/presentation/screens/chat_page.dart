@@ -6,6 +6,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../domain/entities/chat_contact.dart';
 import '../../domain/entities/chat_message.dart';
 import '../controllers/chat_controller.dart';
+import '../../../profile/presentation/screens/user_profile_page.dart';
 
 class ChatPage extends StatefulWidget {
   final ChatContact contact;
@@ -24,8 +25,63 @@ class _ChatPageState extends State<ChatPage> {
 
   bool isSending = false;
   bool isUploadingMedia = false;
+  bool _isRestoringScroll = false;
 
   String get conversationId => widget.contact.conversationId!;
+
+  @override
+  void initState() {
+    super.initState();
+    scrollController.addListener(_onScroll);
+
+    // The first page is fetched before ChatPage is pushed. Start at the latest
+    // message after the first layout has established the list dimensions.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !scrollController.hasClients) return;
+      scrollController.jumpTo(scrollController.position.maxScrollExtent);
+    });
+  }
+
+  void _onScroll() {
+    if (!mounted || _isRestoringScroll || !scrollController.hasClients) return;
+    if (scrollController.position.pixels > 130) return;
+    if (!widget.controller.hasMoreOlderMessages(conversationId) ||
+        widget.controller.isLoadingOlderMessages(conversationId) ||
+        widget.controller.isLoadingConversation(conversationId)) {
+      return;
+    }
+    _loadOlderMessages();
+  }
+
+  Future<void> _loadOlderMessages() async {
+    if (!mounted || !scrollController.hasClients) return;
+
+    final position = scrollController.position;
+    final oldPixels = position.pixels;
+    final oldMaxExtent = position.maxScrollExtent;
+
+    try {
+      await widget.controller.loadOlderMessages(conversationId);
+    } catch (e) {
+      debugPrint('Could not load older messages: $e');
+      return;
+    }
+
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !scrollController.hasClients) return;
+      final newPosition = scrollController.position;
+      final addedExtent = newPosition.maxScrollExtent - oldMaxExtent;
+      if (addedExtent <= 0) return;
+
+      _isRestoringScroll = true;
+      final target = (oldPixels + addedExtent)
+          .clamp(newPosition.minScrollExtent, newPosition.maxScrollExtent)
+          .toDouble();
+      scrollController.jumpTo(target);
+      _isRestoringScroll = false;
+    });
+  }
 
   Future<void> sendMessage() async {
     final text = messageController.text.trim();
@@ -117,7 +173,9 @@ class _ChatPageState extends State<ChatPage> {
       if (selectedType == 'image') {
         file = await imagePicker.pickImage(
           source: ImageSource.gallery,
-          imageQuality: 85,
+          imageQuality: 82,
+          maxWidth: 1920,
+          maxHeight: 1920,
         );
       } else {
         file = await imagePicker.pickVideo(
@@ -186,13 +244,31 @@ class _ChatPageState extends State<ChatPage> {
     });
   }
 
+  Future<void> _openContactProfile() async {
+    if (widget.contact.id.isEmpty) return;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => UserProfilePage(
+          userId: widget.contact.id,
+          chatController: widget.controller,
+        ),
+      ),
+    );
+  }
+
   Widget _buildImageMessage(ChatMessage message) {
     final path = message.mediaPath;
+    const imageWidth = 248.0;
+    const imageHeight = 186.0;
 
     if (path == null || path.isEmpty) {
-      return const Text(
-        'Image unavailable',
-        style: TextStyle(color: AppColors.ivory),
+      return _imagePlaceholder(
+        width: imageWidth,
+        height: imageHeight,
+        message: 'Image unavailable',
+        showRetry: false,
       );
     }
 
@@ -200,57 +276,240 @@ class _ChatPageState extends State<ChatPage> {
       future: widget.controller.getMediaUrl(path),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const SizedBox(
-            width: 220,
-            height: 180,
-            child: Center(
-              child: CircularProgressIndicator(color: AppColors.mint),
-            ),
+          return _imagePlaceholder(
+            width: imageWidth,
+            height: imageHeight,
+            message: 'Loading photo…',
           );
         }
 
-        if (snapshot.hasError || !snapshot.hasData) {
-          return const SizedBox(
-            width: 220,
-            height: 120,
-            child: Center(
-              child: Text(
-                'Could not load image',
-                style: TextStyle(color: AppColors.ivory),
-              ),
-            ),
+        if (snapshot.hasError || !snapshot.hasData || snapshot.data!.isEmpty) {
+          return _imagePlaceholder(
+            width: imageWidth,
+            height: imageHeight,
+            message: 'Could not load photo',
+            showRetry: false,
           );
         }
+
+        final imageUrl = snapshot.data!;
+        final heroTag = 'chat-photo-${message.id}';
 
         return ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Image.network(
-            snapshot.data!,
-            width: 230,
-            fit: BoxFit.cover,
-            loadingBuilder: (context, child, progress) {
-              if (progress == null) return child;
+          borderRadius: BorderRadius.circular(15),
+          child: SizedBox(
+            width: imageWidth,
+            height: imageHeight,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Material(
+                  color: AppColors.surfaceLight,
+                  child: InkWell(
+                    onTap: () => _openImageViewer(
+                      imageUrl: imageUrl,
+                      heroTag: heroTag,
+                    ),
+                    child: Hero(
+                      tag: heroTag,
+                      child: Image.network(
+                        imageUrl,
+                        width: imageWidth,
+                        height: imageHeight,
+                        fit: BoxFit.cover,
+                        cacheWidth: 744,
+                        cacheHeight: 558,
+                        gaplessPlayback: true,
+                        filterQuality: FilterQuality.low,
+                        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                          if (wasSynchronouslyLoaded || frame != null) {
+                            return AnimatedOpacity(
+                              opacity: 1,
+                              duration: const Duration(milliseconds: 180),
+                              curve: Curves.easeOut,
+                              child: child,
+                            );
+                          }
 
-              return const SizedBox(
-                width: 220,
-                height: 180,
-                child: Center(
-                  child: CircularProgressIndicator(color: AppColors.mint),
-                ),
-              );
-            },
-            errorBuilder: (context, error, stackTrace) {
-              return const SizedBox(
-                width: 220,
-                height: 120,
-                child: Center(
-                  child: Text(
-                    'Image failed to load',
-                    style: TextStyle(color: AppColors.ivory),
+                          return _imagePlaceholder(
+                            width: imageWidth,
+                            height: imageHeight,
+                            message: 'Loading photo…',
+                          );
+                        },
+                        loadingBuilder: (context, child, progress) {
+                          if (progress == null) return child;
+
+                          final expected = progress.expectedTotalBytes;
+                          final value = expected == null
+                              ? null
+                              : progress.cumulativeBytesLoaded / expected;
+
+                          return Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              _imagePlaceholder(
+                                width: imageWidth,
+                                height: imageHeight,
+                                message: 'Loading photo…',
+                              ),
+                              Positioned(
+                                left: 22,
+                                right: 22,
+                                bottom: 18,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: LinearProgressIndicator(
+                                    value: value,
+                                    minHeight: 3,
+                                    backgroundColor:
+                                        AppColors.muted.withValues(alpha: .25),
+                                    valueColor:
+                                        const AlwaysStoppedAnimation<Color>(
+                                      AppColors.mint,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                        errorBuilder: (context, error, stackTrace) {
+                          return _imagePlaceholder(
+                            width: imageWidth,
+                            height: imageHeight,
+                            message: 'Photo failed to load',
+                            showRetry: false,
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
-              );
-            },
+                Positioned(
+                  right: 9,
+                  bottom: 9,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: .48),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: .16),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.open_in_full_rounded,
+                        color: Colors.white,
+                        size: 15,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _imagePlaceholder({
+    required double width,
+    required double height,
+    required String message,
+    bool showRetry = true,
+  }) {
+    return Container(
+      width: width,
+      height: height,
+      color: AppColors.surfaceLight,
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (showRetry)
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.4,
+                color: AppColors.mint,
+              ),
+            )
+          else
+            const Icon(
+              Icons.broken_image_outlined,
+              color: AppColors.muted,
+              size: 27,
+            ),
+          const SizedBox(height: 10),
+          Text(
+            message,
+            style: const TextStyle(
+              color: AppColors.muted,
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openImageViewer({
+    required String imageUrl,
+    required String heroTag,
+  }) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: .94),
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 28,
+          ),
+          child: Stack(
+            children: [
+              Center(
+                child: InteractiveViewer(
+                  minScale: 0.8,
+                  maxScale: 5,
+                  boundaryMargin: const EdgeInsets.all(48),
+                  child: Hero(
+                    tag: heroTag,
+                    child: Image.network(
+                      imageUrl,
+                      fit: BoxFit.contain,
+                      filterQuality: FilterQuality.high,
+                      errorBuilder: (context, error, stackTrace) {
+                        return const Icon(
+                          Icons.broken_image_outlined,
+                          color: Colors.white70,
+                          size: 52,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 4,
+                right: 4,
+                child: Material(
+                  color: Colors.black.withValues(alpha: .55),
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    tooltip: 'Close photo',
+                    onPressed: () => Navigator.pop(dialogContext),
+                    icon: const Icon(Icons.close_rounded),
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -291,30 +550,107 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _buildMessage(ChatMessage message) {
-    return Align(
-      alignment: message.isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(11),
-        constraints: const BoxConstraints(maxWidth: 290),
-        decoration: BoxDecoration(
-          color: message.isMe ? AppColors.mint : AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
+  Future<void> _confirmDeleteMessage(ChatMessage message) async {
+    if (!message.isMe) return;
+
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text(
+          'Delete for everyone?',
+          style: TextStyle(color: AppColors.ivory),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            _buildMessageContent(message),
-            const SizedBox(height: 5),
-            Text(
-              TimeOfDay.fromDateTime(message.createdAt).format(context),
-              style: TextStyle(
-                fontSize: 10,
-                color: message.isMe ? AppColors.background : AppColors.muted,
-              ),
+        content: const Text(
+          'This message will be removed from both sides of the conversation.',
+          style: TextStyle(color: AppColors.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text(
+              'Delete for everyone',
+              style: TextStyle(color: Colors.redAccent),
             ),
-          ],
+          ),
+        ],
+      ),
+    );
+
+    if (shouldDelete != true || !mounted) return;
+
+    try {
+      await widget.controller.deleteMessageForEveryone(conversationId, message);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Message deleted for everyone.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not delete message: $error')),
+      );
+    }
+  }
+
+  Widget _buildMessage(ChatMessage message) {
+    final isMedia =
+        message.messageType == 'image' || message.messageType == 'video';
+
+    return GestureDetector(
+      onLongPress: message.isMe ? () => _confirmDeleteMessage(message) : null,
+      child: Align(
+        alignment: message.isMe ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: EdgeInsets.all(isMedia ? 6 : 11),
+          constraints: const BoxConstraints(maxWidth: 300),
+          decoration: BoxDecoration(
+            color: message.isMe ? AppColors.mint : AppColors.surfaceElevated,
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(18),
+              topRight: const Radius.circular(18),
+              bottomLeft: Radius.circular(message.isMe ? 18 : 5),
+              bottomRight: Radius.circular(message.isMe ? 5 : 18),
+            ),
+            border: message.isMe
+                ? null
+                : Border.all(color: AppColors.borderSoft, width: .7),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: .08),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _buildMessageContent(message),
+              Padding(
+                padding: EdgeInsets.only(
+                  top: 5,
+                  left: isMedia ? 5 : 0,
+                  right: isMedia ? 5 : 0,
+                  bottom: isMedia ? 2 : 0,
+                ),
+                child: Text(
+                  TimeOfDay.fromDateTime(message.createdAt).format(context),
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: message.isMe
+                        ? AppColors.background.withValues(alpha: .72)
+                        : AppColors.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -322,6 +658,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    scrollController.removeListener(_onScroll);
     messageController.dispose();
     scrollController.dispose();
     super.dispose();
@@ -332,50 +669,58 @@ class _ChatPageState extends State<ChatPage> {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
-        title: Row(
-          children: [
-            CircleAvatar(
-              radius: 19,
-              backgroundColor: AppColors.surfaceLight,
-              backgroundImage:
-                  widget.contact.avatarUrl != null &&
-                      widget.contact.avatarUrl!.isNotEmpty
-                  ? NetworkImage(widget.contact.avatarUrl!)
-                  : null,
-              child:
-                  widget.contact.avatarUrl == null ||
-                      widget.contact.avatarUrl!.isEmpty
-                  ? Text(
-                      widget.contact.name.isNotEmpty
-                          ? widget.contact.name[0].toUpperCase()
-                          : '?',
-                      style: const TextStyle(
-                        color: AppColors.mint,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    )
-                  : null,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.contact.name,
-                    style: const TextStyle(fontSize: 16),
-                  ),
-                  Text(
-                    '@${widget.contact.username}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                ],
+        title: InkWell(
+          onTap: _openContactProfile,
+          borderRadius: BorderRadius.circular(24),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 19,
+                backgroundColor: AppColors.surfaceLight,
+                backgroundImage:
+                    widget.contact.avatarUrl != null &&
+                        widget.contact.avatarUrl!.isNotEmpty
+                    ? NetworkImage(widget.contact.avatarUrl!)
+                    : null,
+                child:
+                    widget.contact.avatarUrl == null ||
+                        widget.contact.avatarUrl!.isEmpty
+                    ? Text(
+                        widget.contact.name.isNotEmpty
+                            ? widget.contact.name[0].toUpperCase()
+                            : '?',
+                        style: const TextStyle(
+                          color: AppColors.mint,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      )
+                    : null,
               ),
-            ),
-          ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.contact.name,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ivory,
+                      ),
+                    ),
+                    Text(
+                      '@${widget.contact.username}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       body: Column(
@@ -400,7 +745,11 @@ class _ChatPageState extends State<ChatPage> {
                   padding: const EdgeInsets.all(16),
                   itemCount: messages.length,
                   itemBuilder: (context, index) {
-                    return _buildMessage(messages[index]);
+                    final message = messages[index];
+                    return KeyedSubtree(
+                      key: ValueKey(message.id),
+                      child: _buildMessage(message),
+                    );
                   },
                 );
               },
@@ -447,6 +796,11 @@ class _ChatPageState extends State<ChatPage> {
                       minLines: 1,
                       maxLines: 5,
                       textCapitalization: TextCapitalization.sentences,
+                      textInputAction: TextInputAction.send,
+                      style: const TextStyle(
+                        color: AppColors.ivory,
+                        fontSize: 14,
+                      ),
                       decoration: InputDecoration(
                         hintText: 'Write a message...',
                         filled: true,

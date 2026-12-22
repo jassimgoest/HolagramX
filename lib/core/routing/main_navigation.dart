@@ -1,3 +1,4 @@
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -18,10 +19,7 @@ import '../../features/posts/presentation/screens/home_feed_page.dart';
 class MainNavigation extends StatefulWidget {
   final AppDatabase database;
 
-  const MainNavigation({
-    super.key,
-    required this.database,
-  });
+  const MainNavigation({super.key, required this.database});
 
   @override
   State<MainNavigation> createState() => _MainNavigationState();
@@ -41,14 +39,13 @@ class _MainNavigationState extends State<MainNavigation> {
     chatController = ChatController(ChatRepository());
     postController = PostController(PostRepository());
 
-    chatController.initialize();
-    postController.initialize();
+    // These controllers are owned by this navigation shell and are
+    // initialized once for the signed-in session.
+    unawaited(chatController.initialize());
+    unawaited(postController.initialize());
 
     pages = [
-      HomeFeedPage(
-        controller: postController,
-        chatController: chatController,
-      ),
+      HomeFeedPage(controller: postController, chatController: chatController),
       ChatsPage(controller: chatController),
       CreatePostPage(controller: postController),
       const _PlaceholderPage(
@@ -56,7 +53,19 @@ class _MainNavigationState extends State<MainNavigation> {
         subtitle: 'Discover new people and content.',
         icon: Icons.explore_outlined,
       ),
-      ProfilePage(database: widget.database),
+      ProfilePage(
+        database: widget.database,
+        onOpenPost: (postId) {
+          setState(() {
+            selectedIndex = 0;
+          });
+
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            postController.requestPost(postId);
+          });
+        },
+      ),
     ];
   }
 
@@ -70,10 +79,7 @@ class _MainNavigationState extends State<MainNavigation> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(
-        index: selectedIndex,
-        children: pages,
-      ),
+      body: IndexedStack(index: selectedIndex, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
         onDestinationSelected: (index) {
@@ -85,8 +91,7 @@ class _MainNavigationState extends State<MainNavigation> {
         indicatorColor: AppColors.surfaceLight,
         elevation: 0,
         height: 68,
-        labelBehavior:
-            NavigationDestinationLabelBehavior.alwaysShow,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
@@ -136,21 +141,14 @@ class _PlaceholderPage extends StatelessWidget {
       appBar: AppBar(
         title: Text(
           title.toUpperCase(),
-          style: const TextStyle(
-            fontWeight: FontWeight.bold,
-            letterSpacing: 2,
-          ),
+          style: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: 2),
         ),
       ),
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              size: 58,
-              color: AppColors.mint,
-            ),
+            Icon(icon, size: 58, color: AppColors.mint),
             const SizedBox(height: 16),
             Text(
               title,
@@ -163,10 +161,7 @@ class _PlaceholderPage extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               subtitle,
-              style: const TextStyle(
-                color: AppColors.muted,
-                fontSize: 14,
-              ),
+              style: const TextStyle(color: AppColors.muted, fontSize: 14),
             ),
           ],
         ),

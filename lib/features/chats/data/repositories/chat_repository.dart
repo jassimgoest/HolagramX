@@ -1,6 +1,6 @@
-
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -11,7 +11,7 @@ class ChatRepository {
   final SupabaseClient client;
 
   ChatRepository({SupabaseClient? client})
-      : client = client ?? Supabase.instance.client;
+    : client = client ?? Supabase.instance.client;
 
   static const String mediaBucket = 'chat-media';
 
@@ -58,26 +58,44 @@ class ChatRepository {
     final profilesById = <String, Map<String, dynamic>>{};
 
     for (final profile in profileRows) {
-      profilesById[profile['id'] as String] =
-          Map<String, dynamic>.from(profile);
+      profilesById[profile['id'] as String] = Map<String, dynamic>.from(
+        profile,
+      );
     }
 
-    final messageRows = await client
-        .from('messages')
-        .select(
-          'id, conversation_id, sender_id, content, message_type, media_path, created_at',
-        )
-        .inFilter('conversation_id', conversationIds)
-        .order('created_at', ascending: false);
-
+    // Fetch only the latest message for each conversation. Downloading every
+    // message in the inbox just to find the newest one makes the inbox slower
+    // as the account grows.
     final latestMessages = <String, Map<String, dynamic>>{};
 
-    for (final message in messageRows) {
-      final id = message['conversation_id'] as String;
-      latestMessages.putIfAbsent(
-        id,
-        () => Map<String, dynamic>.from(message),
+    // Limit parallel requests so a large inbox does not open hundreds of
+    // simultaneous database requests.
+    const batchSize = 8;
+    for (var offset = 0; offset < conversationIds.length; offset += batchSize) {
+      final batch = conversationIds.skip(offset).take(batchSize);
+      final latestEntries = await Future.wait(
+        batch.map((conversationId) async {
+          final row = await client
+              .from('messages')
+              .select(
+                'id, conversation_id, sender_id, content, message_type, created_at',
+              )
+              .eq('conversation_id', conversationId)
+              .order('created_at', ascending: false)
+              .limit(1)
+              .maybeSingle();
+          return MapEntry(
+            conversationId,
+            row == null ? null : Map<String, dynamic>.from(row),
+          );
+        }),
       );
+
+      for (final entry in latestEntries) {
+        if (entry.value != null) {
+          latestMessages[entry.key] = entry.value!;
+        }
+      }
     }
 
     final contacts = <ChatContact>[];
@@ -91,15 +109,14 @@ class ChatRepository {
       final profile = profilesById[peerId];
       if (profile == null) continue;
 
-      final fullName =
-          (profile['full_name'] as String?)?.trim() ?? '';
+      final fullName = (profile['full_name'] as String?)?.trim() ?? '';
       final username = profile['username'] as String? ?? '';
 
       final displayName = fullName.isNotEmpty
           ? fullName
           : username.isNotEmpty
-              ? username
-              : 'HolagramX User';
+          ? username
+          : 'HolagramX User';
 
       final latest = latestMessages[conversationId];
 
@@ -122,20 +139,14 @@ class ChatRepository {
           avatarUrl: profile['avatar_url'] as String?,
           lastMessage: lastMessage,
           lastMessageAt: latest != null
-              ? DateTime.parse(
-                  latest['created_at'] as String,
-                ).toLocal()
-              : DateTime.parse(
-                  row['created_at'] as String,
-                ).toLocal(),
+              ? DateTime.parse(latest['created_at'] as String).toLocal()
+              : DateTime.parse(row['created_at'] as String).toLocal(),
           unreadCount: 0,
         ),
       );
     }
 
-    contacts.sort(
-      (a, b) => b.lastMessageAt.compareTo(a.lastMessageAt),
-    );
+    contacts.sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
 
     return contacts;
   }
@@ -146,18 +157,30 @@ class ChatRepository {
 
     final userId = currentUserId;
 
-    final rows = await client
-        .from('profiles')
-        .select('id, full_name, username, avatar_url')
-        .neq('id', userId)
-        .or(
-          'full_name.ilike.%$cleanQuery%,username.ilike.%$cleanQuery%',
-        )
-        .limit(30);
+    // Separate filters avoid malformed PostgREST OR expressions when a
+    // search term contains punctuation such as commas or parentheses.
+    final results = await Future.wait([
+      client
+          .from('profiles')
+          .select('id, full_name, username, avatar_url')
+          .neq('id', userId)
+          .ilike('full_name', '%$cleanQuery%')
+          .limit(30),
+      client
+          .from('profiles')
+          .select('id, full_name, username, avatar_url')
+          .neq('id', userId)
+          .ilike('username', '%$cleanQuery%')
+          .limit(30),
+    ]);
 
-    return rows.map<ChatContact>((row) {
-      final fullName =
-          (row['full_name'] as String?)?.trim() ?? '';
+    final uniqueRows = <String, Map<String, dynamic>>{};
+    for (final row in results.expand((rows) => rows)) {
+      uniqueRows[row['id'] as String] = Map<String, dynamic>.from(row);
+    }
+
+    return uniqueRows.values.map<ChatContact>((row) {
+      final fullName = (row['full_name'] as String?)?.trim() ?? '';
       final username = row['username'] as String? ?? '';
 
       return ChatContact(
@@ -165,8 +188,8 @@ class ChatRepository {
         name: fullName.isNotEmpty
             ? fullName
             : username.isNotEmpty
-                ? username
-                : 'HolagramX User',
+            ? username
+            : 'HolagramX User',
         username: username,
         avatarUrl: row['avatar_url'] as String?,
         lastMessage: '',
@@ -175,9 +198,7 @@ class ChatRepository {
     }).toList();
   }
 
-  Future<ChatContact> getOrCreateConversation(
-    String otherUserId,
-  ) async {
+  Future<ChatContact> getOrCreateConversation(String otherUserId) async {
     if (otherUserId == currentUserId) {
       throw Exception('You cannot chat with yourself.');
     }
@@ -193,8 +214,7 @@ class ChatRepository {
         .eq('id', otherUserId)
         .single();
 
-    final fullName =
-        (profile['full_name'] as String?)?.trim() ?? '';
+    final fullName = (profile['full_name'] as String?)?.trim() ?? '';
     final username = profile['username'] as String? ?? '';
 
     return ChatContact(
@@ -203,8 +223,8 @@ class ChatRepository {
       name: fullName.isNotEmpty
           ? fullName
           : username.isNotEmpty
-              ? username
-              : 'HolagramX User',
+          ? username
+          : 'HolagramX User',
       username: username,
       avatarUrl: profile['avatar_url'] as String?,
       lastMessage: '',
@@ -212,9 +232,7 @@ class ChatRepository {
     );
   }
 
-  Future<ChatContact?> getContactForConversation(
-    String conversationId,
-  ) async {
+  Future<ChatContact?> getContactForConversation(String conversationId) async {
     final userId = currentUserId;
 
     final conversation = await client
@@ -249,8 +267,7 @@ class ChatRepository {
         .limit(1)
         .maybeSingle();
 
-    final fullName =
-        (profile['full_name'] as String?)?.trim() ?? '';
+    final fullName = (profile['full_name'] as String?)?.trim() ?? '';
     final username = profile['username'] as String? ?? '';
 
     String lastMessage = latest?['content'] as String? ?? '';
@@ -267,36 +284,41 @@ class ChatRepository {
       name: fullName.isNotEmpty
           ? fullName
           : username.isNotEmpty
-              ? username
-              : 'HolagramX User',
+          ? username
+          : 'HolagramX User',
       username: username,
       avatarUrl: profile['avatar_url'] as String?,
       lastMessage: lastMessage,
       lastMessageAt: latest != null
-          ? DateTime.parse(
-              latest['created_at'] as String,
-            ).toLocal()
-          : DateTime.parse(
-              conversation['created_at'] as String,
-            ).toLocal(),
+          ? DateTime.parse(latest['created_at'] as String).toLocal()
+          : DateTime.parse(conversation['created_at'] as String).toLocal(),
       unreadCount: 0,
     );
   }
 
+  /// Loads the newest page when [before] is null, or an older page otherwise.
+  /// Results are always returned oldest-to-newest for the chat timeline.
   Future<List<ChatMessage>> getMessages(
-    String conversationId,
-  ) async {
+    String conversationId, {
+    DateTime? before,
+    int limit = 40,
+  }) async {
     final userId = currentUserId;
 
-    final rows = await client
+    var query = client
         .from('messages')
         .select(
           'id, conversation_id, sender_id, content, message_type, media_path, created_at',
         )
-        .eq('conversation_id', conversationId)
-        .order('created_at', ascending: true);
+        .eq('conversation_id', conversationId);
 
-    return rows.map<ChatMessage>((row) {
+    if (before != null) {
+      query = query.lt('created_at', before.toUtc().toIso8601String());
+    }
+
+    final rows = await query.order('created_at', ascending: false).limit(limit);
+
+    final messages = rows.map<ChatMessage>((row) {
       final senderId = row['sender_id'] as String;
 
       return ChatMessage(
@@ -305,19 +327,17 @@ class ChatRepository {
         isMe: senderId == userId,
         senderId: senderId,
         conversationId: row['conversation_id'] as String,
-        createdAt: DateTime.parse(
-          row['created_at'] as String,
-        ).toLocal(),
+        createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
         messageType: row['message_type'] as String? ?? 'text',
         mediaPath: row['media_path'] as String?,
       );
     }).toList();
+
+    messages.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return messages;
   }
 
-  Future<ChatMessage> sendMessage(
-    String conversationId,
-    String text,
-  ) async {
+  Future<ChatMessage> sendMessage(String conversationId, String text) async {
     final cleanText = text.trim();
 
     if (cleanText.isEmpty) {
@@ -345,9 +365,7 @@ class ChatRepository {
       isMe: true,
       senderId: userId,
       conversationId: conversationId,
-      createdAt: DateTime.parse(
-        row['created_at'] as String,
-      ).toLocal(),
+      createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
       messageType: 'text',
     );
   }
@@ -372,8 +390,7 @@ class ChatRepository {
         ? pickedFile.name.split('.').last.toLowerCase()
         : (mediaType == 'image' ? 'jpg' : 'mp4');
 
-    final fileName =
-        '${DateTime.now().microsecondsSinceEpoch}.$extension';
+    final fileName = '${DateTime.now().microsecondsSinceEpoch}.$extension';
 
     final storagePath = '$conversationId/$userId/$fileName';
     final contentType = _contentType(extension, mediaType);
@@ -383,10 +400,7 @@ class ChatRepository {
         .upload(
           storagePath,
           file,
-          fileOptions: FileOptions(
-            contentType: contentType,
-            upsert: false,
-          ),
+          fileOptions: FileOptions(contentType: contentType, upsert: false),
         );
 
     try {
@@ -410,24 +424,52 @@ class ChatRepository {
         isMe: true,
         senderId: userId,
         conversationId: conversationId,
-        createdAt: DateTime.parse(
-          row['created_at'] as String,
-        ).toLocal(),
+        createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
         messageType: mediaType,
         mediaPath: storagePath,
       );
     } catch (_) {
-      await client.storage
-          .from(mediaBucket)
-          .remove([storagePath]);
+      await client.storage.from(mediaBucket).remove([storagePath]);
       rethrow;
     }
   }
 
+  /// Deletes a message for every participant. Only its original sender may
+  /// request this operation; database RLS enforces the same rule server-side.
+  Future<void> deleteMessageForEveryone(ChatMessage message) async {
+    final userId = currentUserId;
+    if (!message.isMe || message.senderId != userId) {
+      throw Exception('You can only delete messages you sent.');
+    }
+
+    final deletedRow = await client
+        .from('messages')
+        .delete()
+        .eq('id', message.id)
+        .eq('sender_id', userId)
+        .select('id')
+        .maybeSingle();
+
+    if (deletedRow == null) {
+      throw Exception('Message was not deleted. It may already be removed.');
+    }
+
+    // The database deletion is authoritative and immediately removes the
+    // message from both timelines through Realtime. Storage cleanup is best
+    // effort so a temporary Storage-policy/network issue cannot restore it.
+    final mediaPath = message.mediaPath;
+    if (mediaPath != null && mediaPath.isNotEmpty) {
+      try {
+        await client.storage.from(mediaBucket).remove([mediaPath]);
+      } catch (error, stackTrace) {
+        debugPrint('Deleted chat message but media cleanup failed: $error');
+        debugPrintStack(stackTrace: stackTrace);
+      }
+    }
+  }
+
   Future<String> getMediaUrl(String storagePath) {
-    return client.storage
-        .from(mediaBucket)
-        .createSignedUrl(storagePath, 3600);
+    return client.storage.from(mediaBucket).createSignedUrl(storagePath, 3600);
   }
 
   String _contentType(String extension, String mediaType) {
@@ -453,9 +495,7 @@ class ChatRepository {
         : videoTypes[extension];
 
     if (type == null) {
-      throw Exception(
-        'Unsupported $mediaType file format: .$extension',
-      );
+      throw Exception('Unsupported $mediaType file format: .$extension');
     }
 
     return type;

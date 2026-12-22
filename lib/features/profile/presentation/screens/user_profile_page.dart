@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -79,8 +78,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
         postRepository.fetchPosts(userId: widget.userId),
       ]);
 
-      final profileData =
-          Map<String, dynamic>.from(results[0] as Map);
+      final profileData = Map<String, dynamic>.from(results[0] as Map);
 
       final followers = results[1] as List;
       final following = results[2] as List;
@@ -131,10 +129,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     });
 
     try {
-      await postRepository.toggleFollow(
-        widget.userId,
-        previousState,
-      );
+      await postRepository.toggleFollow(widget.userId, previousState);
     } catch (e) {
       if (!mounted) return;
 
@@ -143,11 +138,8 @@ class _UserProfilePageState extends State<UserProfilePage> {
         followersCount += previousState ? 1 : -1;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Follow failed: $e'),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Follow failed: $e')));
     } finally {
       if (mounted) {
         setState(() {
@@ -165,8 +157,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     });
 
     try {
-      final contact =
-          await widget.chatController.startConversation(
+      final contact = await widget.chatController.startConversation(
         widget.userId,
       );
 
@@ -176,29 +167,22 @@ class _UserProfilePageState extends State<UserProfilePage> {
         throw Exception('Could not open this conversation.');
       }
 
-      await widget.chatController.openConversation(
-        conversationId,
-      );
+      await widget.chatController.openConversation(conversationId);
 
       if (!mounted) return;
 
       await Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (context) => ChatPage(
-            contact: contact,
-            controller: widget.chatController,
-          ),
+          builder: (context) =>
+              ChatPage(contact: contact, controller: widget.chatController),
         ),
       );
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not open chat: $e'),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not open chat: $e')));
     } finally {
       if (mounted) {
         setState(() {
@@ -209,8 +193,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
   }
 
   String get displayName {
-    final fullName =
-        (profile?['full_name'] as String?)?.trim() ?? '';
+    final fullName = (profile?['full_name'] as String?)?.trim() ?? '';
 
     final username = profile?['username'] as String? ?? '';
 
@@ -243,9 +226,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
   Widget _buildBody() {
     if (isLoading) {
       return const Center(
-        child: CircularProgressIndicator(
-          color: AppColors.mint,
-        ),
+        child: CircularProgressIndicator(color: AppColors.mint),
       );
     }
 
@@ -265,9 +246,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
               Text(
                 errorMessage ?? 'Profile not found.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AppColors.ivory,
-                ),
+                style: const TextStyle(color: AppColors.ivory),
               ),
               const SizedBox(height: 16),
               ElevatedButton(
@@ -292,21 +271,15 @@ class _UserProfilePageState extends State<UserProfilePage> {
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                20,
-                24,
-                20,
-                20,
-              ),
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
               child: Column(
                 children: [
                   CircleAvatar(
                     radius: 48,
                     backgroundColor: AppColors.surfaceLight,
-                    backgroundImage:
-                        avatarUrl != null && avatarUrl.isNotEmpty
-                            ? NetworkImage(avatarUrl)
-                            : null,
+                    backgroundImage: avatarUrl != null && avatarUrl.isNotEmpty
+                        ? NetworkImage(avatarUrl)
+                        : null,
                     child: avatarUrl == null || avatarUrl.isEmpty
                         ? const Icon(
                             Icons.person,
@@ -328,9 +301,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                     const SizedBox(height: 4),
                     Text(
                       '@$username',
-                      style: const TextStyle(
-                        color: AppColors.muted,
-                      ),
+                      style: const TextStyle(color: AppColors.muted),
                     ),
                   ],
                   if (bio.trim().isNotEmpty) ...[
@@ -346,21 +317,11 @@ class _UserProfilePageState extends State<UserProfilePage> {
                   ],
                   const SizedBox(height: 22),
                   Row(
-                    mainAxisAlignment:
-                        MainAxisAlignment.spaceEvenly,
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      _StatItem(
-                        label: 'Posts',
-                        count: posts.length,
-                      ),
-                      _StatItem(
-                        label: 'Followers',
-                        count: followersCount,
-                      ),
-                      _StatItem(
-                        label: 'Following',
-                        count: followingCount,
-                      ),
+                      _StatItem(label: 'Posts', count: posts.length),
+                      _StatItem(label: 'Followers', count: followersCount),
+                      _StatItem(label: 'Following', count: followingCount),
                     ],
                   ),
                   if (!isMe) ...[
@@ -369,36 +330,27 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       children: [
                         Expanded(
                           child: ElevatedButton(
-                            onPressed: isMessageLoading
-                                ? null
-                                : openChat,
+                            onPressed: isMessageLoading ? null : openChat,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.mint,
-                              foregroundColor:
-                                  AppColors.background,
-                              padding:
-                                  const EdgeInsets.symmetric(
-                                vertical: 13,
-                              ),
+                              foregroundColor: AppColors.background,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
                               shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(12),
                               ),
                             ),
                             child: isMessageLoading
                                 ? const SizedBox(
                                     height: 18,
                                     width: 18,
-                                    child:
-                                        CircularProgressIndicator(
+                                    child: CircularProgressIndicator(
                                       strokeWidth: 2,
                                     ),
                                   )
                                 : const Text(
                                     'Message',
                                     style: TextStyle(
-                                      fontWeight:
-                                          FontWeight.bold,
+                                      fontWeight: FontWeight.bold,
                                     ),
                                   ),
                           ),
@@ -406,27 +358,17 @@ class _UserProfilePageState extends State<UserProfilePage> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: OutlinedButton(
-                            onPressed: isFollowLoading
-                                ? null
-                                : toggleFollow,
+                            onPressed: isFollowLoading ? null : toggleFollow,
                             style: OutlinedButton.styleFrom(
                               foregroundColor: AppColors.mint,
-                              side: const BorderSide(
-                                color: AppColors.mint,
-                              ),
-                              padding:
-                                  const EdgeInsets.symmetric(
-                                vertical: 13,
-                              ),
+                              side: const BorderSide(color: AppColors.mint),
+                              padding: const EdgeInsets.symmetric(vertical: 13),
                               shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(12),
                               ),
                             ),
                             child: Text(
-                              isFollowing
-                                  ? 'Following'
-                                  : 'Follow',
+                              isFollowing ? 'Following' : 'Follow',
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                               ),
@@ -437,9 +379,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                     ),
                   ],
                   const SizedBox(height: 26),
-                  const Divider(
-                    color: AppColors.border,
-                  ),
+                  const Divider(color: AppColors.border),
                   const Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
@@ -461,9 +401,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
               child: Center(
                 child: Text(
                   'No posts yet.',
-                  style: TextStyle(
-                    color: AppColors.muted,
-                  ),
+                  style: TextStyle(color: AppColors.muted),
                 ),
               ),
             )
@@ -471,44 +409,36 @@ class _UserProfilePageState extends State<UserProfilePage> {
             SliverPadding(
               padding: const EdgeInsets.all(3),
               sliver: SliverGrid(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    final post = posts[index];
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final post = posts[index];
 
-                    return GestureDetector(
-                      onTap: () => _showPost(post),
-                      child: Container(
-                        color: AppColors.surface,
-                        child: post.mediaType == 'image' &&
-                                post.mediaUrl.isNotEmpty
-                            ? Image.network(
-                                post.mediaUrl,
-                                fit: BoxFit.cover,
-                                errorBuilder: (
-                                  context,
-                                  error,
-                                  stackTrace,
-                                ) {
-                                  return const Icon(
-                                    Icons.broken_image_outlined,
-                                    color: AppColors.muted,
-                                  );
-                                },
-                              )
-                            : const Center(
-                                child: Icon(
-                                  Icons.play_circle_outline,
-                                  color: AppColors.mint,
-                                  size: 42,
-                                ),
+                  return GestureDetector(
+                    onTap: () => _showPost(post),
+                    child: Container(
+                      color: AppColors.surface,
+                      child:
+                          post.mediaType == 'image' && post.mediaUrl.isNotEmpty
+                          ? Image.network(
+                              post.mediaUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) {
+                                return const Icon(
+                                  Icons.broken_image_outlined,
+                                  color: AppColors.muted,
+                                );
+                              },
+                            )
+                          : const Center(
+                              child: Icon(
+                                Icons.play_circle_outline,
+                                color: AppColors.mint,
+                                size: 42,
                               ),
-                      ),
-                    );
-                  },
-                  childCount: posts.length,
-                ),
-                gridDelegate:
-                    const SliverGridDelegateWithFixedCrossAxisCount(
+                            ),
+                    ),
+                  );
+                }, childCount: posts.length),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 3,
                   crossAxisSpacing: 3,
                   mainAxisSpacing: 3,
@@ -528,12 +458,8 @@ class _UserProfilePageState extends State<UserProfilePage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (post.mediaType == 'image' &&
-                post.mediaUrl.isNotEmpty)
-              Image.network(
-                post.mediaUrl,
-                fit: BoxFit.contain,
-              )
+            if (post.mediaType == 'image' && post.mediaUrl.isNotEmpty)
+              Image.network(post.mediaUrl, fit: BoxFit.contain)
             else
               const Padding(
                 padding: EdgeInsets.all(30),
@@ -548,9 +474,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                 padding: const EdgeInsets.all(16),
                 child: Text(
                   post.caption,
-                  style: const TextStyle(
-                    color: AppColors.ivory,
-                  ),
+                  style: const TextStyle(color: AppColors.ivory),
                 ),
               ),
           ],
@@ -564,10 +488,7 @@ class _StatItem extends StatelessWidget {
   final String label;
   final int count;
 
-  const _StatItem({
-    required this.label,
-    required this.count,
-  });
+  const _StatItem({required this.label, required this.count});
 
   @override
   Widget build(BuildContext context) {
@@ -582,12 +503,7 @@ class _StatItem extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Text(
-          label,
-          style: const TextStyle(
-            color: AppColors.muted,
-          ),
-        ),
+        Text(label, style: const TextStyle(color: AppColors.muted)),
       ],
     );
   }

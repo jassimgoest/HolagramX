@@ -1,4 +1,3 @@
-
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -18,8 +17,7 @@ class CreatePostPage extends StatefulWidget {
 }
 
 class _CreatePostPageState extends State<CreatePostPage> {
-  final TextEditingController captionController =
-      TextEditingController();
+  final TextEditingController captionController = TextEditingController();
 
   final ImagePicker picker = ImagePicker();
   final ImageCropper cropper = ImageCropper();
@@ -119,9 +117,8 @@ class _CreatePostPageState extends State<CreatePostPage> {
   void showMessage(String message) {
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -190,10 +187,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
                   ),
                 ),
                 child: selectedImage != null
-                    ? Image.file(
-                        selectedImage!,
-                        fit: BoxFit.contain,
-                      )
+                    ? Image.file(selectedImage!, fit: BoxFit.contain)
                     : const SizedBox(
                         height: 320,
                         child: Column(

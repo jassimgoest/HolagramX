@@ -1,4 +1,3 @@
-
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -15,8 +14,9 @@ import 'settings_page.dart';
 
 class ProfilePage extends StatefulWidget {
   final AppDatabase database;
+  final ValueChanged<String>? onOpenPost;
 
-  const ProfilePage({super.key, required this.database});
+  const ProfilePage({super.key, required this.database, this.onOpenPost});
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -117,26 +117,16 @@ class _ProfilePageState extends State<ProfilePage>
     final results = await Future.wait([
       _supabase
           .from('posts')
-          .select(
-            'id, user_id, caption, media_path, media_type, created_at',
-          )
+          .select('id, user_id, caption, media_path, media_type, created_at')
           .eq('user_id', userId!)
           .order('created_at', ascending: false),
 
-      _supabase
-          .from('follows')
-          .select('id')
-          .eq('following_id', userId!),
+      _supabase.from('follows').select('id').eq('following_id', userId!),
 
-      _supabase
-          .from('follows')
-          .select('id')
-          .eq('follower_id', userId!),
+      _supabase.from('follows').select('id').eq('follower_id', userId!),
     ]);
 
-    final onlinePosts = List<Map<String, dynamic>>.from(
-      results[0] as List,
-    );
+    final onlinePosts = List<Map<String, dynamic>>.from(results[0] as List);
 
     followersCount = (results[1] as List).length;
     followingCount = (results[2] as List).length;
@@ -146,9 +136,7 @@ class _ProfilePageState extends State<ProfilePage>
 
       post['media_url'] = mediaPath.isEmpty
           ? ''
-          : _supabase.storage
-              .from('post-media')
-              .getPublicUrl(mediaPath);
+          : _supabase.storage.from('post-media').getPublicUrl(mediaPath);
     }
 
     posts = onlinePosts;
@@ -179,9 +167,9 @@ class _ProfilePageState extends State<ProfilePage>
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not refresh profile: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not refresh profile: $e')));
     }
 
     if (mounted) {
@@ -193,9 +181,9 @@ class _ProfilePageState extends State<ProfilePage>
     if (userId == null) return;
 
     // Preserve local profile data.
-    await (widget.database.update(widget.database.userProfiles)
-          ..where((profile) => profile.id.equals(userId!)))
-        .write(
+    await (widget.database.update(
+      widget.database.userProfiles,
+    )..where((profile) => profile.id.equals(userId!))).write(
       UserProfilesCompanion(
         name: Value(name),
         username: Value(username),
@@ -205,12 +193,15 @@ class _ProfilePageState extends State<ProfilePage>
     );
 
     // Save profile information online.
-    await _supabase.from('profiles').update({
-      'full_name': name,
-      'username': username,
-      'bio': bio,
-      'avatar_url': avatarUrl,
-    }).eq('id', userId!);
+    await _supabase
+        .from('profiles')
+        .update({
+          'full_name': name,
+          'username': username,
+          'bio': bio,
+          'avatar_url': avatarUrl,
+        })
+        .eq('id', userId!);
   }
 
   Future<void> changeProfileImage() async {
@@ -264,20 +255,15 @@ class _ProfilePageState extends State<ProfilePage>
       final authenticatedUserId = _supabase.auth.currentUser?.id;
 
       if (authenticatedUserId == null) {
-        throw Exception(
-          'You must be signed in to upload a profile picture.',
-        );
+        throw Exception('You must be signed in to upload a profile picture.');
       }
 
       if (authenticatedUserId != userId) {
-        throw Exception(
-          'User session mismatch. Please sign in again.',
-        );
+        throw Exception('User session mismatch. Please sign in again.');
       }
 
       // Create a unique path inside the authenticated user's folder.
-      final fileName =
-          '${DateTime.now().microsecondsSinceEpoch}.jpg';
+      final fileName = '${DateTime.now().microsecondsSinceEpoch}.jpg';
 
       final storagePath = '$authenticatedUserId/$fileName';
 
@@ -285,14 +271,16 @@ class _ProfilePageState extends State<ProfilePage>
       debugPrint('Avatar storage path: $storagePath');
 
       // Upload to Supabase Storage.
-      await _supabase.storage.from('avatars').upload(
-        storagePath,
-        savedImage,
-        fileOptions: const FileOptions(
-          contentType: 'image/jpeg',
-          upsert: false,
-        ),
-      );
+      await _supabase.storage
+          .from('avatars')
+          .upload(
+            storagePath,
+            savedImage,
+            fileOptions: const FileOptions(
+              contentType: 'image/jpeg',
+              upsert: false,
+            ),
+          );
 
       // Get the public URL.
       final newAvatarUrl = _supabase.storage
@@ -300,9 +288,10 @@ class _ProfilePageState extends State<ProfilePage>
           .getPublicUrl(storagePath);
 
       // Save the new online avatar URL.
-      await _supabase.from('profiles').update({
-        'avatar_url': newAvatarUrl,
-      }).eq('id', authenticatedUserId);
+      await _supabase
+          .from('profiles')
+          .update({'avatar_url': newAvatarUrl})
+          .eq('id', authenticatedUserId);
 
       if (!mounted) return;
 
@@ -317,9 +306,7 @@ class _ProfilePageState extends State<ProfilePage>
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Profile picture uploaded successfully!'),
-        ),
+        const SnackBar(content: Text('Profile picture uploaded successfully!')),
       );
     } catch (e) {
       debugPrint('Profile picture upload error: $e');
@@ -327,9 +314,7 @@ class _ProfilePageState extends State<ProfilePage>
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not upload profile picture: $e'),
-        ),
+        SnackBar(content: Text('Could not upload profile picture: $e')),
       );
     } finally {
       if (mounted) {
@@ -387,11 +372,7 @@ class _ProfilePageState extends State<ProfilePage>
               ),
               IconButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                icon: const Icon(
-                  Icons.close,
-                  color: Colors.white,
-                  size: 30,
-                ),
+                icon: const Icon(Icons.close, color: Colors.white, size: 30),
               ),
             ],
           ),
@@ -404,11 +385,7 @@ class _ProfilePageState extends State<ProfilePage>
     final result = await showDialog<_ProfileEditResult>(
       context: context,
       builder: (dialogContext) {
-        return _EditProfileDialog(
-          name: name,
-          username: username,
-          bio: bio,
-        );
+        return _EditProfileDialog(name: name, username: username, bio: bio);
       },
     );
 
@@ -422,9 +399,8 @@ class _ProfilePageState extends State<ProfilePage>
     final newBio = result.bio.trim();
 
     if (newUsername.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Username is required!')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Username is required!')));
       return;
     }
 
@@ -444,9 +420,7 @@ class _ProfilePageState extends State<ProfilePage>
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Profile updated successfully!'),
-        ),
+        const SnackBar(content: Text('Profile updated successfully!')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -457,16 +431,14 @@ class _ProfilePageState extends State<ProfilePage>
         bio = oldBio;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not update profile: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not update profile: $e')));
     }
   }
 
   void shareProfile() {
-    Clipboard.setData(
-      ClipboardData(text: 'HolagramX profile: @$username'),
-    );
+    Clipboard.setData(ClipboardData(text: 'HolagramX profile: @$username'));
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Profile information copied!')),
@@ -474,6 +446,13 @@ class _ProfilePageState extends State<ProfilePage>
   }
 
   void openPost(Map<String, dynamic> post) {
+    final postId = post['id']?.toString();
+
+    if (postId != null && postId.isNotEmpty && widget.onOpenPost != null) {
+      widget.onOpenPost!(postId);
+      return;
+    }
+
     final mediaType = (post['media_type'] ?? 'image').toString();
     final mediaUrl = (post['media_url'] ?? '').toString();
     final caption = (post['caption'] ?? '').toString();
@@ -510,10 +489,7 @@ class _ProfilePageState extends State<ProfilePage>
                       ),
                       IconButton(
                         onPressed: () => Navigator.pop(dialogContext),
-                        icon: const Icon(
-                          Icons.close,
-                          color: AppColors.muted,
-                        ),
+                        icon: const Icon(Icons.close, color: AppColors.muted),
                       ),
                     ],
                   ),
@@ -624,10 +600,7 @@ class _ProfilePageState extends State<ProfilePage>
         const SizedBox(height: 5),
         Text(
           label,
-          style: const TextStyle(
-            color: AppColors.muted,
-            fontSize: 12,
-          ),
+          style: const TextStyle(color: AppColors.muted, fontSize: 12),
         ),
       ],
     );
@@ -643,11 +616,7 @@ class _ProfilePageState extends State<ProfilePage>
             backgroundColor: AppColors.surfaceLight,
             backgroundImage: profileImageProvider,
             child: profileImageProvider == null
-                ? const Icon(
-                    Icons.person,
-                    size: 48,
-                    color: AppColors.mint,
-                  )
+                ? const Icon(Icons.person, size: 48, color: AppColors.mint)
                 : null,
           ),
           Positioned(
@@ -690,10 +659,7 @@ class _ProfilePageState extends State<ProfilePage>
         children: [
           Icon(icon, size: 45, color: AppColors.mint),
           const SizedBox(height: 12),
-          Text(
-            message,
-            style: const TextStyle(color: AppColors.muted),
-          ),
+          Text(message, style: const TextStyle(color: AppColors.muted)),
         ],
       ),
     );
@@ -701,10 +667,7 @@ class _ProfilePageState extends State<ProfilePage>
 
   Widget buildPostGrid(List<Map<String, dynamic>> filteredPosts) {
     if (filteredPosts.isEmpty) {
-      return emptyContent(
-        Icons.photo_library_outlined,
-        'No Posts Yet',
-      );
+      return emptyContent(Icons.photo_library_outlined, 'No Posts Yet');
     }
 
     return GridView.builder(
@@ -760,11 +723,7 @@ class _ProfilePageState extends State<ProfilePage>
                 const Positioned(
                   right: 6,
                   top: 6,
-                  child: Icon(
-                    Icons.play_arrow,
-                    color: Colors.white,
-                    size: 20,
-                  ),
+                  child: Icon(Icons.play_arrow, color: Colors.white, size: 20),
                 ),
             ],
           ),
@@ -777,9 +736,7 @@ class _ProfilePageState extends State<ProfilePage>
   Widget build(BuildContext context) {
     if (isLoading) {
       return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(color: AppColors.mint),
-        ),
+        body: Center(child: CircularProgressIndicator(color: AppColors.mint)),
       );
     }
 
@@ -826,9 +783,7 @@ class _ProfilePageState extends State<ProfilePage>
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => const SettingsPage(),
-                ),
+                MaterialPageRoute(builder: (_) => const SettingsPage()),
               );
             },
             icon: const Icon(Icons.settings_outlined),
@@ -850,14 +805,8 @@ class _ProfilePageState extends State<ProfilePage>
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
                           buildStat(posts.length.toString(), 'Posts'),
-                          buildStat(
-                            followersCount.toString(),
-                            'Followers',
-                          ),
-                          buildStat(
-                            followingCount.toString(),
-                            'Following',
-                          ),
+                          buildStat(followersCount.toString(), 'Followers'),
+                          buildStat(followingCount.toString(), 'Following'),
                         ],
                       ),
                     ),
@@ -921,10 +870,7 @@ class _ProfilePageState extends State<ProfilePage>
           Expanded(
             child: TabBarView(
               controller: _tabController,
-              children: [
-                buildPostGrid(imagePosts),
-                buildPostGrid(videoPosts),
-              ],
+              children: [buildPostGrid(imagePosts), buildPostGrid(videoPosts)],
             ),
           ),
         ],
@@ -961,8 +907,7 @@ class _EditProfileDialog extends StatefulWidget {
   });
 
   @override
-  State<_EditProfileDialog> createState() =>
-      _EditProfileDialogState();
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
 }
 
 class _EditProfileDialogState extends State<_EditProfileDialog> {

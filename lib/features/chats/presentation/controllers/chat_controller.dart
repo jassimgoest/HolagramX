@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -7,25 +9,50 @@ import '../../data/repositories/chat_repository.dart';
 import '../../domain/entities/chat_contact.dart';
 import '../../domain/entities/chat_message.dart';
 
+class _CachedMediaUrl {
+  final Future<String> future;
+  final DateTime expiresAt;
+
+  const _CachedMediaUrl({required this.future, required this.expiresAt});
+}
+
 class ChatController extends ChangeNotifier {
+  static const int messagesPageSize = 40;
+
   final ChatRepository repository;
 
   ChatController(this.repository);
 
   final List<ChatContact> _contacts = [];
   final Map<String, List<ChatMessage>> _messages = {};
-  final Map<String, RealtimeChannel> _channels = {};
+  final Map<String, Set<String>> _messageIds = {};
+  final Map<String, _CachedMediaUrl> _mediaUrlCache = {};
+  final Set<String> _loadedConversations = {};
+  final Set<String> _initialLoadingConversations = {};
+  final Set<String> _loadingOlderConversations = {};
+  final Map<String, bool> _hasMoreOlder = {};
 
   RealtimeChannel? _inboxChannel;
-
   bool isLoading = false;
+  bool _disposed = false;
   String? errorMessage;
 
   List<ChatContact> get contacts => List.unmodifiable(_contacts);
 
   List<ChatMessage> messagesFor(String conversationId) {
-    return List.unmodifiable(_messages[conversationId] ?? []);
+    return UnmodifiableListView(
+      _messages[conversationId] ?? const <ChatMessage>[],
+    );
   }
+
+  bool hasMoreOlderMessages(String conversationId) =>
+      _hasMoreOlder[conversationId] ?? false;
+
+  bool isLoadingOlderMessages(String conversationId) =>
+      _loadingOlderConversations.contains(conversationId);
+
+  bool isLoadingConversation(String conversationId) =>
+      _initialLoadingConversations.contains(conversationId);
 
   Future<void> initialize() async {
     try {
@@ -34,23 +61,24 @@ class ChatController extends ChangeNotifier {
       notifyListeners();
 
       await repository.initialize();
+      if (_disposed) return;
       await refreshContacts();
+      if (_disposed) return;
       _subscribeToInbox();
     } catch (e) {
       errorMessage = e.toString();
     } finally {
       isLoading = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
   Future<void> refreshContacts() async {
     final freshContacts = await repository.getContacts();
-
+    if (_disposed) return;
     _contacts
       ..clear()
       ..addAll(freshContacts);
-
     _sortContacts();
     notifyListeners();
   }
@@ -66,20 +94,86 @@ class ChatController extends ChangeNotifier {
     return contact;
   }
 
+  /// Loads the latest 40 messages once. Re-opening an already loaded chat
+  /// does not download the same page again.
   Future<void> openConversation(String conversationId) async {
-    _subscribeToConversation(conversationId);
-
-    final fetchedMessages = await repository.getMessages(conversationId);
-    final current = _messages.putIfAbsent(conversationId, () => []);
-
-    for (final message in fetchedMessages) {
-      if (!current.any((item) => item.id == message.id)) {
-        current.add(message);
-      }
+    if (_loadedConversations.contains(conversationId) ||
+        _initialLoadingConversations.contains(conversationId)) {
+      return;
     }
 
-    current.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    notifyListeners();
+    _initialLoadingConversations.add(conversationId);
+    if (!_disposed) notifyListeners();
+
+    try {
+      final fetched = await repository.getMessages(
+        conversationId,
+        limit: messagesPageSize,
+      );
+      if (_disposed) return;
+      final current = _messages.putIfAbsent(conversationId, () => []);
+
+      for (final message in fetched) {
+        _addMessageIfMissing(message);
+      }
+
+      current.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      _hasMoreOlder[conversationId] = fetched.length == messagesPageSize;
+      _loadedConversations.add(conversationId);
+    } finally {
+      _initialLoadingConversations.remove(conversationId);
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Fetches one older page. Returns immediately if a request is already active.
+  Future<void> loadOlderMessages(String conversationId) async {
+    if (!_loadedConversations.contains(conversationId) ||
+        !_hasMoreOlder.containsKey(conversationId) ||
+        _hasMoreOlder[conversationId] != true ||
+        _loadingOlderConversations.contains(conversationId)) {
+      return;
+    }
+
+    final current = _messages[conversationId];
+    if (current == null || current.isEmpty) {
+      _hasMoreOlder[conversationId] = false;
+      return;
+    }
+
+    _loadingOlderConversations.add(conversationId);
+    if (!_disposed) notifyListeners();
+
+    try {
+      final oldest = current.first.createdAt;
+      final fetched = await repository.getMessages(
+        conversationId,
+        before: oldest,
+        limit: messagesPageSize,
+      );
+
+      if (_disposed) return;
+      if (fetched.isEmpty) {
+        _hasMoreOlder[conversationId] = false;
+        return;
+      }
+
+      var added = false;
+      for (final message in fetched) {
+        added = _addMessageIfMissing(message) || added;
+      }
+
+      current.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      _hasMoreOlder[conversationId] = fetched.length == messagesPageSize;
+
+      // A page containing only duplicates cannot make progress safely.
+      if (!added) {
+        _hasMoreOlder[conversationId] = false;
+      }
+    } finally {
+      _loadingOlderConversations.remove(conversationId);
+      if (!_disposed) notifyListeners();
+    }
   }
 
   void _subscribeToInbox() {
@@ -95,137 +189,182 @@ class ChatController extends ChangeNotifier {
             _handleInboxMessage(payload.newRecord);
           },
         )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.delete,
+          schema: 'public',
+          table: 'messages',
+          callback: (payload) {
+            _handleDeletedMessage(payload.oldRecord);
+          },
+        )
         .subscribe();
   }
 
-  Future<void> _handleInboxMessage(
-    Map<String, dynamic> row,
-  ) async {
+  Future<void> _handleInboxMessage(Map<String, dynamic> row) async {
     try {
+      if (_disposed) return;
+
       final conversationId = row['conversation_id'] as String?;
       final senderId = row['sender_id'] as String?;
-
-      if (conversationId == null || senderId == null) return;
-
-      final contact = await repository.getContactForConversation(
-        conversationId,
-      );
-
-      if (contact == null) return;
-
-      _upsertContact(contact);
+      final messageId = row['id'] as String?;
+      final createdAtValue = row['created_at'] as String?;
+      if (conversationId == null ||
+          senderId == null ||
+          messageId == null ||
+          createdAtValue == null) {
+        return;
+      }
 
       final userId = repository.currentUserId;
+      final messageType = row['message_type'] as String? ?? 'text';
+      final content = row['content'] as String? ?? '';
+      final createdAt = DateTime.parse(createdAtValue).toLocal();
 
       final message = ChatMessage(
-        id: row['id'] as String,
-        text: row['content'] as String? ?? '',
+        id: messageId,
+        text: content,
         isMe: senderId == userId,
         senderId: senderId,
         conversationId: conversationId,
-        createdAt: DateTime.parse(
-          row['created_at'] as String,
-        ).toLocal(),
-        messageType: row['message_type'] as String? ?? 'text',
+        createdAt: createdAt,
+        messageType: messageType,
         mediaPath: row['media_path'] as String?,
       );
 
-      _addMessageIfMissing(message);
-      notifyListeners();
+      // Keep timeline messages only for chats the user has opened. The inbox
+      // realtime channel receives events for every conversation; caching all
+      // of them here would grow memory use indefinitely in the background.
+      final shouldCacheMessage =
+          _loadedConversations.contains(conversationId) ||
+          _initialLoadingConversations.contains(conversationId);
+      final messageAdded = shouldCacheMessage
+          ? _addMessageIfMissing(message)
+          : false;
+
+      // Most messages belong to an already-known conversation. Update that
+      // contact from the realtime payload instead of making three extra
+      // database requests for every incoming message.
+      final contactIndex = _contacts.indexWhere(
+        (item) => item.conversationId == conversationId,
+      );
+
+      bool contactChanged = false;
+      if (contactIndex >= 0) {
+        final old = _contacts[contactIndex];
+        final preview = messageType == 'image'
+            ? '📷 Photo'
+            : messageType == 'video'
+            ? '🎥 Video'
+            : content;
+
+        contactChanged = _upsertContact(
+          old.copyWith(lastMessage: preview, lastMessageAt: createdAt),
+        );
+      } else {
+        final contact = await repository.getContactForConversation(
+          conversationId,
+        );
+        if (_disposed) return;
+        if (contact != null) contactChanged = _upsertContact(contact);
+      }
+
+      if (!_disposed && (messageAdded || contactChanged)) {
+        notifyListeners();
+      }
     } catch (e) {
       debugPrint('Inbox realtime error: $e');
     }
   }
 
-  void _subscribeToConversation(String conversationId) {
-    if (_channels.containsKey(conversationId)) return;
+  void _handleDeletedMessage(Map<String, dynamic> row) {
+    final messageId = row['id'] as String?;
+    if (messageId == null || _disposed) return;
 
-    final channel = repository.client
-        .channel('chat-$conversationId')
-        .onPostgresChanges(
-          event: PostgresChangeEvent.insert,
-          schema: 'public',
-          table: 'messages',
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'conversation_id',
-            value: conversationId,
-          ),
-          callback: (payload) {
-            final row = payload.newRecord;
-            final senderId = row['sender_id'] as String?;
-            if (senderId == null) return;
+    var removed = false;
+    for (final entry in _messages.entries) {
+      final conversationMessages = entry.value;
+      final previousLength = conversationMessages.length;
+      conversationMessages.removeWhere((message) => message.id == messageId);
+      if (conversationMessages.length != previousLength) {
+        _messageIds[entry.key]?.remove(messageId);
+        removed = true;
+      }
+    }
 
-            final message = ChatMessage(
-              id: row['id'] as String,
-              text: row['content'] as String? ?? '',
-              isMe: senderId == repository.currentUserId,
-              senderId: senderId,
-              conversationId: conversationId,
-              createdAt: DateTime.parse(
-                row['created_at'] as String,
-              ).toLocal(),
-              messageType: row['message_type'] as String? ?? 'text',
-              mediaPath: row['media_path'] as String?,
-            );
+    if (removed && !_disposed) notifyListeners();
 
-            _addMessageIfMissing(message);
-            notifyListeners();
-          },
-        )
-        .subscribe();
-
-    _channels[conversationId] = channel;
+    // Also refresh when this conversation is not currently open: its inbox
+    // preview may have been the message that was just deleted.
+    unawaited(
+      refreshContacts().catchError((Object error) {
+        debugPrint('Could not refresh inbox after message deletion: $error');
+      }),
+    );
   }
 
-  void _addMessageIfMissing(ChatMessage message) {
+  bool _addMessageIfMissing(ChatMessage message) {
     final conversationId = message.conversationId;
-    if (conversationId == null) return;
+    if (conversationId == null) return false;
 
     final list = _messages.putIfAbsent(conversationId, () => []);
-
-    if (list.any((item) => item.id == message.id)) return;
+    final ids = _messageIds.putIfAbsent(conversationId, () => <String>{});
+    if (!ids.add(message.id)) return false;
 
     list.add(message);
     list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return true;
   }
 
-  void _upsertContact(ChatContact contact) {
+  bool _upsertContact(ChatContact contact) {
     final index = _contacts.indexWhere(
-      (item) => item.conversationId == contact.conversationId ||
+      (item) =>
+          item.conversationId == contact.conversationId ||
           item.id == contact.id,
     );
 
     if (index == -1) {
       _contacts.add(contact);
-    } else {
-      _contacts[index] = contact;
+      _sortContacts();
+      return true;
     }
 
-    _sortContacts();
+    final old = _contacts[index];
+
+    // Realtime events can arrive out of order. Never let an older event
+    // replace the preview of a newer message.
+    final newestContact = contact.lastMessageAt.isBefore(old.lastMessageAt)
+        ? contact.copyWith(
+            lastMessage: old.lastMessage,
+            lastMessageAt: old.lastMessageAt,
+          )
+        : contact;
+
+    final changed =
+        old.lastMessage != newestContact.lastMessage ||
+        old.lastMessageAt != newestContact.lastMessageAt ||
+        old.name != newestContact.name ||
+        old.username != newestContact.username ||
+        old.avatarUrl != newestContact.avatarUrl;
+
+    if (changed) {
+      _contacts[index] = newestContact;
+      _sortContacts();
+    }
+    return changed;
   }
 
   void _sortContacts() {
-    _contacts.sort(
-      (a, b) => b.lastMessageAt.compareTo(a.lastMessageAt),
-    );
+    _contacts.sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
   }
 
-  Future<void> sendMessage(
-    String conversationId,
-    String text,
-  ) async {
-    final message = await repository.sendMessage(
-      conversationId,
-      text,
-    );
-
+  Future<void> sendMessage(String conversationId, String text) async {
+    final message = await repository.sendMessage(conversationId, text);
+    if (_disposed) return;
     _addMessageIfMissing(message);
 
     final index = _contacts.indexWhere(
       (item) => item.conversationId == conversationId,
     );
-
     if (index != -1) {
       _contacts[index] = _contacts[index].copyWith(
         lastMessage: message.text,
@@ -233,8 +372,7 @@ class ChatController extends ChangeNotifier {
       );
       _sortContacts();
     }
-
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> sendMedia(
@@ -242,18 +380,13 @@ class ChatController extends ChangeNotifier {
     XFile file,
     String mediaType,
   ) async {
-    final message = await repository.sendMedia(
-      conversationId,
-      file,
-      mediaType,
-    );
-
+    final message = await repository.sendMedia(conversationId, file, mediaType);
+    if (_disposed) return;
     _addMessageIfMissing(message);
 
     final index = _contacts.indexWhere(
       (item) => item.conversationId == conversationId,
     );
-
     if (index != -1) {
       _contacts[index] = _contacts[index].copyWith(
         lastMessage: mediaType == 'image' ? '📷 Photo' : '🎥 Video',
@@ -261,25 +394,64 @@ class ChatController extends ChangeNotifier {
       );
       _sortContacts();
     }
+    if (!_disposed) notifyListeners();
+  }
 
-    notifyListeners();
+  Future<void> deleteMessageForEveryone(
+    String conversationId,
+    ChatMessage message,
+  ) async {
+    if (message.conversationId != conversationId) {
+      throw Exception('Message does not belong to this conversation.');
+    }
+
+    await repository.deleteMessageForEveryone(message);
+
+    // Realtime normally removes it too, but update this device immediately
+    // rather than waiting for the network event to return to the sender.
+    final messages = _messages[conversationId];
+    messages?.removeWhere((item) => item.id == message.id);
+    _messageIds[conversationId]?.remove(message.id);
+    if (!_disposed) notifyListeners();
+
+    try {
+      await refreshContacts();
+    } catch (error) {
+      debugPrint('Could not refresh contacts after deletion: $error');
+    }
   }
 
   Future<String> getMediaUrl(String storagePath) {
-    return repository.getMediaUrl(storagePath);
+    final now = DateTime.now();
+    final cached = _mediaUrlCache[storagePath];
+    if (cached != null && now.isBefore(cached.expiresAt)) return cached.future;
+
+    final future = repository.getMediaUrl(storagePath);
+    _mediaUrlCache[storagePath] = _CachedMediaUrl(
+      future: future,
+      expiresAt: now.add(const Duration(minutes: 50)),
+    );
+
+    future.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        final current = _mediaUrlCache[storagePath];
+        if (current != null && identical(current.future, future)) {
+          _mediaUrlCache.remove(storagePath);
+        }
+      },
+    );
+    return future;
   }
 
   @override
   void dispose() {
+    _disposed = true;
     if (_inboxChannel != null) {
       repository.client.removeChannel(_inboxChannel!);
     }
-
-    for (final channel in _channels.values) {
-      repository.client.removeChannel(channel);
-    }
-
-    _channels.clear();
+    _mediaUrlCache.clear();
+    _messageIds.clear();
     super.dispose();
   }
 }
