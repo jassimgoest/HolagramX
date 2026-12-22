@@ -51,6 +51,7 @@ app.*.map.json
 .env
 .env.*
 !.env.example
+env.json
 
 # Firebase configuration
 google-services.json
@@ -65,3 +66,11 @@ key.properties
 *.p12
 *.pem
 *.key
+
+# Local machine configuration and generated Flutter files
+/android/local.properties
+/ios/Flutter/Generated.xcconfig
+/ios/Flutter/flutter_export_environment.sh
+/macos/Flutter/ephemeral/
+/ios/Flutter/ephemeral/
+.flutter-plugins

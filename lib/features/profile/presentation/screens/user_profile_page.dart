@@ -56,53 +56,37 @@ class _UserProfilePageState extends State<UserProfilePage> {
 
     try {
       final results = await Future.wait<dynamic>([
-        (() async {
-          return await client
-              .from('profiles')
-              .select('id, full_name, username, bio, avatar_url')
-              .eq('id', widget.userId)
-              .single();
-        })(),
-        (() async {
-          return await client
-              .from('follows')
-              .select('follower_id')
-              .eq('following_id', widget.userId);
-        })(),
-        (() async {
-          return await client
-              .from('follows')
-              .select('following_id')
-              .eq('follower_id', widget.userId);
-        })(),
-        postRepository.fetchPosts(userId: widget.userId),
+        client
+            .from('profiles')
+            .select('id, full_name, username, bio, avatar_url')
+            .eq('id', widget.userId)
+            .single(),
+        client.rpc(
+          'get_profile_stats',
+          params: {'p_profile_id': widget.userId},
+        ),
+        postRepository.fetchPosts(userId: widget.userId, limit: 1000),
       ]);
 
       final profileData = Map<String, dynamic>.from(results[0] as Map);
+      final statsRows = results[1] as List;
+      final stats = statsRows.isEmpty
+          ? <String, dynamic>{}
+          : Map<String, dynamic>.from(statsRows.first as Map);
+      final userPosts = results[2] as List<Post>;
 
-      final followers = results[1] as List;
-      final following = results[2] as List;
-      final userPosts = results[3] as List<Post>;
-
-      var followingState = false;
-
-      if (!isMe) {
-        final followRow = await client
-            .from('follows')
-            .select('follower_id')
-            .eq('follower_id', currentUserId)
-            .eq('following_id', widget.userId)
-            .maybeSingle();
-
-        followingState = followRow != null;
-      }
+      final followingState = stats['is_following'] as bool? ?? false;
+      final nextFollowersCount =
+          (stats['followers_count'] as num?)?.toInt() ?? 0;
+      final nextFollowingCount =
+          (stats['following_count'] as num?)?.toInt() ?? 0;
 
       if (!mounted) return;
 
       setState(() {
         profile = profileData;
-        followersCount = followers.length;
-        followingCount = following.length;
+        followersCount = nextFollowersCount;
+        followingCount = nextFollowingCount;
         posts = userPosts;
         isFollowing = followingState;
         isLoading = false;
