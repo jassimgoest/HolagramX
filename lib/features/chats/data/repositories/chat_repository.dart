@@ -30,125 +30,32 @@ class ChatRepository {
   }
 
   Future<List<ChatContact>> getContacts() async {
-    final userId = currentUserId;
+    final rows = await client.rpc('get_direct_chat_inbox');
+    return (rows as List).map<ChatContact>((raw) {
+      final row = Map<String, dynamic>.from(raw);
+      final fullName = (row['full_name'] as String?)?.trim() ?? '';
+      final username = row['username'] as String? ?? '';
+      final type = row['last_message_type'] as String? ?? 'text';
+      final lastMessage = type == 'image'
+          ? '📷 Photo'
+          : type == 'video'
+              ? '🎥 Video'
+              : row['last_message'] as String? ?? '';
 
-    final conversationRows = await client
-        .from('conversations')
-        .select('id, user1_id, user2_id, created_at')
-        .or('user1_id.eq.$userId,user2_id.eq.$userId');
-
-    if (conversationRows.isEmpty) return [];
-
-    final peerIds = <String>{};
-    final conversationIds = <String>[];
-
-    for (final row in conversationRows) {
-      final firstUser = row['user1_id'] as String;
-      final secondUser = row['user2_id'] as String;
-
-      peerIds.add(firstUser == userId ? secondUser : firstUser);
-      conversationIds.add(row['id'] as String);
-    }
-
-    final profileRows = await client
-        .from('profiles')
-        .select('id, full_name, username, avatar_url')
-        .inFilter('id', peerIds.toList());
-
-    final profilesById = <String, Map<String, dynamic>>{};
-
-    for (final profile in profileRows) {
-      profilesById[profile['id'] as String] = Map<String, dynamic>.from(
-        profile,
+      return ChatContact(
+        id: row['peer_id'] as String,
+        conversationId: row['conversation_id'] as String,
+        name: fullName.isNotEmpty
+            ? fullName
+            : username.isNotEmpty
+                ? username
+                : 'HolagramX User',
+        username: username,
+        avatarUrl: row['avatar_url'] as String?,
+        lastMessage: lastMessage,
+        lastMessageAt: DateTime.parse(row['last_message_at'] as String).toLocal(),
       );
-    }
-
-    // Fetch only the latest message for each conversation. Downloading every
-    // message in the inbox just to find the newest one makes the inbox slower
-    // as the account grows.
-    final latestMessages = <String, Map<String, dynamic>>{};
-
-    // Limit parallel requests so a large inbox does not open hundreds of
-    // simultaneous database requests.
-    const batchSize = 8;
-    for (var offset = 0; offset < conversationIds.length; offset += batchSize) {
-      final batch = conversationIds.skip(offset).take(batchSize);
-      final latestEntries = await Future.wait(
-        batch.map((conversationId) async {
-          final row = await client
-              .from('messages')
-              .select(
-                'id, conversation_id, sender_id, content, message_type, created_at',
-              )
-              .eq('conversation_id', conversationId)
-              .order('created_at', ascending: false)
-              .limit(1)
-              .maybeSingle();
-          return MapEntry(
-            conversationId,
-            row == null ? null : Map<String, dynamic>.from(row),
-          );
-        }),
-      );
-
-      for (final entry in latestEntries) {
-        if (entry.value != null) {
-          latestMessages[entry.key] = entry.value!;
-        }
-      }
-    }
-
-    final contacts = <ChatContact>[];
-
-    for (final row in conversationRows) {
-      final conversationId = row['id'] as String;
-      final firstUser = row['user1_id'] as String;
-      final secondUser = row['user2_id'] as String;
-      final peerId = firstUser == userId ? secondUser : firstUser;
-
-      final profile = profilesById[peerId];
-      if (profile == null) continue;
-
-      final fullName = (profile['full_name'] as String?)?.trim() ?? '';
-      final username = profile['username'] as String? ?? '';
-
-      final displayName = fullName.isNotEmpty
-          ? fullName
-          : username.isNotEmpty
-          ? username
-          : 'HolagramX User';
-
-      final latest = latestMessages[conversationId];
-
-      String lastMessage = latest?['content'] as String? ?? '';
-
-      if (latest != null &&
-          (latest['message_type'] == 'image' ||
-              latest['message_type'] == 'video')) {
-        lastMessage = latest['message_type'] == 'image'
-            ? '📷 Photo'
-            : '🎥 Video';
-      }
-
-      contacts.add(
-        ChatContact(
-          id: peerId,
-          conversationId: conversationId,
-          name: displayName,
-          username: username,
-          avatarUrl: profile['avatar_url'] as String?,
-          lastMessage: lastMessage,
-          lastMessageAt: latest != null
-              ? DateTime.parse(latest['created_at'] as String).toLocal()
-              : DateTime.parse(row['created_at'] as String).toLocal(),
-          unreadCount: 0,
-        ),
-      );
-    }
-
-    contacts.sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
-
-    return contacts;
+    }).toList(growable: false);
   }
 
   Future<List<ChatContact>> searchUsers(String query) async {
@@ -264,6 +171,7 @@ class ChatRepository {
         .select('content, message_type, created_at')
         .eq('conversation_id', conversationId)
         .order('created_at', ascending: false)
+        .order('id', ascending: false)
         .limit(1)
         .maybeSingle();
 
@@ -296,11 +204,11 @@ class ChatRepository {
     );
   }
 
-  /// Loads the newest page when [before] is null, or an older page otherwise.
+  /// Loads the newest page when [beforeMessage] is null, or an older page otherwise.
   /// Results are always returned oldest-to-newest for the chat timeline.
   Future<List<ChatMessage>> getMessages(
     String conversationId, {
-    DateTime? before,
+    ChatMessage? beforeMessage,
     int limit = 40,
   }) async {
     final userId = currentUserId;
@@ -312,11 +220,17 @@ class ChatRepository {
         )
         .eq('conversation_id', conversationId);
 
-    if (before != null) {
-      query = query.lt('created_at', before.toUtc().toIso8601String());
+    if (beforeMessage != null) {
+      final timestamp = beforeMessage.createdAt.toUtc().toIso8601String();
+      query = query.or(
+        'created_at.lt.$timestamp,and(created_at.eq.$timestamp,id.lt.${beforeMessage.id})',
+      );
     }
 
-    final rows = await query.order('created_at', ascending: false).limit(limit);
+    final rows = await query
+        .order('created_at', ascending: false)
+        .order('id', ascending: false)
+        .limit(limit);
 
     final messages = rows.map<ChatMessage>((row) {
       final senderId = row['sender_id'] as String;
@@ -333,7 +247,10 @@ class ChatRepository {
       );
     }).toList();
 
-    messages.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    messages.sort((a, b) {
+      final byTime = a.createdAt.compareTo(b.createdAt);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
     return messages;
   }
 

@@ -6,6 +6,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../domain/entities/chat_contact.dart';
 import '../controllers/chat_controller.dart';
 import 'chat_page.dart';
+import 'group_chats_page.dart';
 
 class ChatsPage extends StatefulWidget {
   final ChatController controller;
@@ -416,6 +417,19 @@ class _ChatsPageState extends State<ChatsPage> {
                 ],
               ),
         actions: [
+          if (!isSearching)
+            IconButton(
+              tooltip: 'Group chats',
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const GroupChatsPage(),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.groups_2_outlined, color: AppColors.mint),
+            ),
           IconButton(
             tooltip: isSearching ? 'Close search' : 'Search people',
             onPressed: _toggleSearch,

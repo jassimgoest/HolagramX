@@ -89,7 +89,27 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_handleFeedScroll);
+  }
+
+  void _handleFeedScroll() {
+    if (!_scrollController.hasClients ||
+        controller.isLoadingMore ||
+        !controller.hasMorePosts) {
+      return;
+    }
+
+    final position = _scrollController.position;
+    if (position.maxScrollExtent - position.pixels < 720) {
+      controller.loadMorePosts();
+    }
+  }
+
+  @override
   void dispose() {
+    _scrollController.removeListener(_handleFeedScroll);
     _scrollController.dispose();
     super.dispose();
   }
@@ -188,8 +208,22 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
             child: ListView.builder(
               controller: _scrollController,
               padding: const EdgeInsets.only(top: 8, bottom: 20),
-              itemCount: controller.posts.length,
+              itemCount: controller.posts.length +
+                  (controller.hasMorePosts || controller.isLoadingMore ? 1 : 0),
               itemBuilder: (context, index) {
+                if (index >= controller.posts.length) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Center(
+                      child: controller.isLoadingMore
+                          ? const CircularProgressIndicator(
+                              color: AppColors.mint,
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  );
+                }
+
                 final post = controller.posts[index];
 
                 final postKey = _postKeys.putIfAbsent(

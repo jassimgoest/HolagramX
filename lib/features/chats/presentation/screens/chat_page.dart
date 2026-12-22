@@ -727,7 +727,7 @@ class _ChatPageState extends State<ChatPage> {
         children: [
           Expanded(
             child: AnimatedBuilder(
-              animation: widget.controller,
+              animation: widget.controller.messagesListenableFor(conversationId),
               builder: (context, child) {
                 final messages = widget.controller.messagesFor(conversationId);
 
@@ -904,7 +904,7 @@ class _ChatVideoPlayerState extends State<_ChatVideoPlayer> {
     if (isInitializing) {
       return const SizedBox(
         width: 230,
-        height: 170,
+        height: 184,
         child: Center(child: CircularProgressIndicator(color: AppColors.mint)),
       );
     }
@@ -912,7 +912,7 @@ class _ChatVideoPlayerState extends State<_ChatVideoPlayer> {
     if (errorMessage != null || videoController == null) {
       return const SizedBox(
         width: 230,
-        height: 130,
+        height: 184,
         child: Center(
           child: Text(
             'Could not load video',
@@ -929,12 +929,20 @@ class _ChatVideoPlayerState extends State<_ChatVideoPlayer> {
       child: Column(
         children: [
           AspectRatio(
-            aspectRatio: controller.value.aspectRatio > 0
-                ? controller.value.aspectRatio
-                : 16 / 9,
+            aspectRatio: 16 / 9,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: VideoPlayer(controller),
+              child: ColoredBox(
+                color: AppColors.backgroundDeep,
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: SizedBox(
+                    width: controller.value.size.width,
+                    height: controller.value.size.height,
+                    child: VideoPlayer(controller),
+                  ),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 5),

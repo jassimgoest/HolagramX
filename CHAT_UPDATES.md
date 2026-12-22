@@ -1,64 +1,56 @@
-# HolagramX chat improvements
+# HolagramX update — 23 December 2026
 
-This update keeps the existing Flutter + Supabase architecture and improves the current chat implementation.
+## Group conversations
+- Added a separate group-chat module; existing one-to-one conversations and their schema remain unchanged.
+- Added group list, group creation, mutual-follow contact picker, group messages, member list, add-members flow, leave-group flow, and owner handoff.
+- Group messages support text, images, and videos. Group media uses a separate private Storage bucket (`group-chat-media`) with a 100 MB object limit.
+- Added group message keyset pagination using `(created_at, id)`.
+- Added Realtime subscription for group messages.
+- Replaced the Explore placeholder with searchable people and post discovery, using the existing feed controller and profile navigation.
 
-## Included changes
+## Server-side security
+- Group creation and adding members are performed through Supabase RPCs.
+- The server validates both follow directions between the acting group creator and every selected member.
+- RLS restricts group, member, message, and media reads to group members.
+- Only the group creator can add members. Members cannot insert themselves or other users directly into the membership table.
+- Group leave is handled by a security-definer RPC; if the owner leaves, ownership is transferred to the earliest admin/member, or the group is deleted if no members remain.
+- Group media is private and stored separately from direct-chat media.
+- Added `GRANT DELETE` for direct messages in addition to the existing sender/participant RLS policy.
 
-- The inbox no longer downloads every message from every conversation just to find each latest preview. It requests the latest message per conversation in small batches.
-- User search uses separate `ilike` filters for full name and username, then merges duplicate profiles.
-- Inbox realtime events update known contacts directly instead of making extra profile/conversation/message queries for every message.
-- Realtime messages are cached only for conversations that have been opened, preventing background inbox traffic from filling the in-memory message cache.
-- Message IDs are tracked in sets per conversation to avoid repeated linear scans when de-duplicating realtime and fetched messages.
-- Out-of-order realtime events cannot replace a newer conversation preview.
-- Search is debounced, stale results are ignored, and search failures have a clear UI state.
-- The chat list and message bubbles have a refreshed dark / Electric Mint visual treatment.
-- Chat image selection now constrains image dimensions and quality; displayed images use decode sizing and can be opened in a zoomable viewer.
-- Navigation explicitly owns and initializes the post/chat controllers, and the post controller avoids notifying listeners after disposal.
+## Direct chat and feed performance
+- Direct inbox now uses one indexed SQL RPC instead of profile lookups plus per-conversation latest-message requests.
+- Direct-message history uses a compound `(created_at, id)` cursor to avoid skipping records with equal timestamps.
+- Chat message timelines use a per-conversation `ValueNotifier`, so unrelated inbox/controller updates no longer rebuild the open message list.
+- Home feed pagination uses an indexed SQL RPC with a compound cursor and server-side aggregate fields. Profile screens now use the same post RPC plus `get_profile_stats` instead of downloading every follow/like relationship row. Profile post fetch is currently capped at 1,000 posts; profile-specific incremental UI remains future work.
+- Feed refresh generation guards prevent stale page requests from overwriting a newer refresh.
+- Direct video preview keeps a stable 16:9 frame to reduce scroll jumps.
 
-## Supabase database indexes
+## New migration
+Apply this migration after the existing migrations:
 
-The file `supabase/migrations/20261222_chat_performance_indexes.sql` adds indexes for the message timeline and conversation inbox lookups.
+`supabase/migrations/20261223_group_chat_and_security.sql`
 
-Run that SQL migration in the Supabase SQL Editor (or your normal migration process). It is not applied automatically by the Flutter app.
+It depends on the existing `profiles`, `follows`, `conversations`, `messages`, `posts`, and `post_likes` tables and their established ID/column types. It creates:
+- `chat_groups`
+- `chat_group_members`
+- `chat_group_messages`
+- `get_direct_chat_inbox`
+- `get_group_chat_inbox`
+- `get_posts_page`
+- `get_profile_stats`
+- `get_mutual_follow_group_candidates`
+- `create_chat_group`
+- `add_chat_group_members`
+- `leave_chat_group`
+- private `group-chat-media` bucket and policies
 
-## Important limits of this archive review
+## Known limitations / verify before release
+- Group avatar editing, group title editing, member removal, group message deletion, unread counts, and typing indicators are not included in this pass.
+- Group video player is a simple inline player; polish/background playback controls can be expanded later.
+- The client has no fully implemented offline chat queue/cache. Drift remains a separate local database and must not be treated as a synchronized chat cache.
+- Verify whether the actual Supabase project has the expected UUID column types and existing RLS/Storage policies before applying the migration.
+- Run the app with two or more real accounts to verify that non-mutual users are rejected by the RPC even if a client is modified.
+- Confirm group-media bucket policies and Realtime publication on the actual Supabase project.
 
-The ZIP did not include the Supabase SQL schema, RLS policies, or the `get_or_create_conversation` function definition. The Flutter code continues to use the existing table and RPC names, but those server-side policies and function behavior cannot be verified from this archive alone.
-
-A Flutter/Dart SDK was not available in the inspection environment, so `flutter analyze` and an Android build could not be run here. Run the validation commands below on the development machine after extracting the updated ZIP:
-
-```powershell
-flutter pub get
-dart format lib
-flutter analyze
-flutter test
-```
-
-## Delete a sent message or photo for everyone
-
-- Long-press one of your own message bubbles and choose **Delete for everyone**.
-- The message row is deleted from Supabase, so it disappears for both participants when Realtime delivers the delete event.
-- If the message contains chat media, the app also attempts to remove the uploaded file from the private `chat-media` bucket.
-- Incoming delete events are handled by the single inbox Realtime channel; per-conversation duplicate channels were removed to reduce channel buildup.
-
-### Required Supabase migration
-
-Before testing this feature with two accounts, apply:
-
-`supabase/migrations/20261222_delete_chat_messages_for_everyone.sql`
-
-It adds sender-only message-delete permission and sender-owned `chat-media` cleanup permission. The app cannot apply this SQL automatically. Existing Supabase table definitions, SELECT/INSERT policies, bucket privacy settings, and project Realtime configuration still need to be checked in the actual Supabase project.
-
-### Important release checks
-
-This archive is a code update, not a verified production release. The supplied project ZIP does not contain the complete Supabase schema or RLS policy set, and this environment does not have Flutter/Dart installed to run `flutter analyze`, tests, or an Android build. After applying the migration, validate with two separate test accounts and run:
-
-```powershell
-flutter pub get
-dart format lib
-flutter analyze
-flutter test
-flutter build apk --release
-```
-
-Test message/photo sending, deletion from both devices, offline/reconnect behavior, account switching, and Storage cleanup before distributing the app.
+## Validation
+This archive was edited and source-reviewed. Flutter/Dart SDK and a live Supabase project are not available in this execution environment, so `dart format`, `flutter analyze`, `flutter test`, APK build, SQL execution, and live two-account tests have not been run. This is a development update, not release certification.

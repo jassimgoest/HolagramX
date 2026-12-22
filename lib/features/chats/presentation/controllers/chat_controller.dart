@@ -26,6 +26,7 @@ class ChatController extends ChangeNotifier {
   final List<ChatContact> _contacts = [];
   final Map<String, List<ChatMessage>> _messages = {};
   final Map<String, Set<String>> _messageIds = {};
+  final Map<String, ValueNotifier<int>> _messageRevisions = {};
   final Map<String, _CachedMediaUrl> _mediaUrlCache = {};
   final Set<String> _loadedConversations = {};
   final Set<String> _initialLoadingConversations = {};
@@ -43,6 +44,18 @@ class ChatController extends ChangeNotifier {
     return UnmodifiableListView(
       _messages[conversationId] ?? const <ChatMessage>[],
     );
+  }
+
+  Listenable messagesListenableFor(String conversationId) {
+    return _messageRevisions.putIfAbsent(
+      conversationId,
+      () => ValueNotifier<int>(0),
+    );
+  }
+
+  void _notifyMessagesChanged(String conversationId) {
+    final revision = _messageRevisions[conversationId];
+    if (revision != null) revision.value++;
   }
 
   bool hasMoreOlderMessages(String conversationId) =>
@@ -117,9 +130,13 @@ class ChatController extends ChangeNotifier {
         _addMessageIfMissing(message);
       }
 
-      current.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      current.sort((a, b) {
+        final byTime = a.createdAt.compareTo(b.createdAt);
+        return byTime != 0 ? byTime : a.id.compareTo(b.id);
+      });
       _hasMoreOlder[conversationId] = fetched.length == messagesPageSize;
       _loadedConversations.add(conversationId);
+      _notifyMessagesChanged(conversationId);
     } finally {
       _initialLoadingConversations.remove(conversationId);
       if (!_disposed) notifyListeners();
@@ -145,10 +162,10 @@ class ChatController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
 
     try {
-      final oldest = current.first.createdAt;
+      final oldest = current.first;
       final fetched = await repository.getMessages(
         conversationId,
-        before: oldest,
+        beforeMessage: oldest,
         limit: messagesPageSize,
       );
 
@@ -163,12 +180,17 @@ class ChatController extends ChangeNotifier {
         added = _addMessageIfMissing(message) || added;
       }
 
-      current.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      current.sort((a, b) {
+        final byTime = a.createdAt.compareTo(b.createdAt);
+        return byTime != 0 ? byTime : a.id.compareTo(b.id);
+      });
       _hasMoreOlder[conversationId] = fetched.length == messagesPageSize;
 
       // A page containing only duplicates cannot make progress safely.
       if (!added) {
         _hasMoreOlder[conversationId] = false;
+      } else {
+        _notifyMessagesChanged(conversationId);
       }
     } finally {
       _loadingOlderConversations.remove(conversationId);
@@ -268,6 +290,7 @@ class ChatController extends ChangeNotifier {
         if (contact != null) contactChanged = _upsertContact(contact);
       }
 
+      if (messageAdded) _notifyMessagesChanged(conversationId);
       if (!_disposed && (messageAdded || contactChanged)) {
         notifyListeners();
       }
@@ -281,16 +304,21 @@ class ChatController extends ChangeNotifier {
     if (messageId == null || _disposed) return;
 
     var removed = false;
+    final changedConversations = <String>[];
     for (final entry in _messages.entries) {
       final conversationMessages = entry.value;
       final previousLength = conversationMessages.length;
       conversationMessages.removeWhere((message) => message.id == messageId);
       if (conversationMessages.length != previousLength) {
         _messageIds[entry.key]?.remove(messageId);
+        changedConversations.add(entry.key);
         removed = true;
       }
     }
 
+    for (final conversationId in changedConversations) {
+      _notifyMessagesChanged(conversationId);
+    }
     if (removed && !_disposed) notifyListeners();
 
     // Also refresh when this conversation is not currently open: its inbox
@@ -311,7 +339,10 @@ class ChatController extends ChangeNotifier {
     if (!ids.add(message.id)) return false;
 
     list.add(message);
-    list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    list.sort((a, b) {
+      final byTime = a.createdAt.compareTo(b.createdAt);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
     return true;
   }
 
@@ -361,6 +392,7 @@ class ChatController extends ChangeNotifier {
     final message = await repository.sendMessage(conversationId, text);
     if (_disposed) return;
     _addMessageIfMissing(message);
+    _notifyMessagesChanged(conversationId);
 
     final index = _contacts.indexWhere(
       (item) => item.conversationId == conversationId,
@@ -383,6 +415,7 @@ class ChatController extends ChangeNotifier {
     final message = await repository.sendMedia(conversationId, file, mediaType);
     if (_disposed) return;
     _addMessageIfMissing(message);
+    _notifyMessagesChanged(conversationId);
 
     final index = _contacts.indexWhere(
       (item) => item.conversationId == conversationId,
@@ -412,6 +445,7 @@ class ChatController extends ChangeNotifier {
     final messages = _messages[conversationId];
     messages?.removeWhere((item) => item.id == message.id);
     _messageIds[conversationId]?.remove(message.id);
+    _notifyMessagesChanged(conversationId);
     if (!_disposed) notifyListeners();
 
     try {
@@ -451,6 +485,10 @@ class ChatController extends ChangeNotifier {
       repository.client.removeChannel(_inboxChannel!);
     }
     _mediaUrlCache.clear();
+    for (final revision in _messageRevisions.values) {
+      revision.dispose();
+    }
+    _messageRevisions.clear();
     _messageIds.clear();
     super.dispose();
   }

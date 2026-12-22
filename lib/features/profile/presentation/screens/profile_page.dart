@@ -10,6 +10,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../posts/data/repositories/post_repository.dart';
+import '../../../posts/domain/entities/post.dart';
 import 'settings_page.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -27,6 +29,7 @@ class _ProfilePageState extends State<ProfilePage>
   final ImagePicker _picker = ImagePicker();
   final ImageCropper _cropper = ImageCropper();
   final SupabaseClient _supabase = Supabase.instance.client;
+  final PostRepository _postRepository = PostRepository();
 
   late final String? userId;
   late final TabController _tabController;
@@ -114,32 +117,32 @@ class _ProfilePageState extends State<ProfilePage>
   Future<void> loadRemoteData() async {
     if (userId == null) return;
 
-    final results = await Future.wait([
-      _supabase
-          .from('posts')
-          .select('id, user_id, caption, media_path, media_type, created_at')
-          .eq('user_id', userId!)
-          .order('created_at', ascending: false),
-
-      _supabase.from('follows').select('id').eq('following_id', userId!),
-
-      _supabase.from('follows').select('id').eq('follower_id', userId!),
+    final results = await Future.wait<dynamic>([
+      _postRepository.fetchPosts(userId: userId, limit: 1000),
+      _supabase.rpc(
+        'get_profile_stats',
+        params: {'p_profile_id': userId},
+      ),
     ]);
 
-    final onlinePosts = List<Map<String, dynamic>>.from(results[0] as List);
+    final profilePosts = results[0] as List<Post>;
+    final statsRows = results[1] as List;
+    final stats = statsRows.isEmpty
+        ? <String, dynamic>{}
+        : Map<String, dynamic>.from(statsRows.first as Map);
 
-    followersCount = (results[1] as List).length;
-    followingCount = (results[2] as List).length;
+    followersCount = (stats['followers_count'] as num?)?.toInt() ?? 0;
+    followingCount = (stats['following_count'] as num?)?.toInt() ?? 0;
 
-    for (final post in onlinePosts) {
-      final mediaPath = (post['media_path'] ?? '').toString();
-
-      post['media_url'] = mediaPath.isEmpty
-          ? ''
-          : _supabase.storage.from('post-media').getPublicUrl(mediaPath);
-    }
-
-    posts = onlinePosts;
+    posts = profilePosts.map((post) {
+      return <String, dynamic>{
+        'id': post.id,
+        'caption': post.caption,
+        'media_type': post.mediaType,
+        'media_url': post.mediaUrl,
+        'created_at': post.createdAt.toIso8601String(),
+      };
+    }).toList(growable: false);
   }
 
   Future<void> refreshProfile() async {
@@ -267,8 +270,6 @@ class _ProfilePageState extends State<ProfilePage>
 
       final storagePath = '$authenticatedUserId/$fileName';
 
-      debugPrint('Authenticated user: $authenticatedUserId');
-      debugPrint('Avatar storage path: $storagePath');
 
       // Upload to Supabase Storage.
       await _supabase.storage

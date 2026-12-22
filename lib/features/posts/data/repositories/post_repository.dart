@@ -61,105 +61,43 @@ class PostRepository {
     }
   }
 
-  Future<List<Post>> fetchPosts({String? userId}) async {
-    var query = client
-        .from('posts')
-        .select('id, user_id, caption, media_path, media_type, created_at');
+  Future<List<Post>> fetchPosts({
+    String? userId,
+    int limit = 1000,
+    DateTime? beforeCreatedAt,
+    String? beforeId,
+  }) async {
+    final safeLimit = limit.clamp(1, 1000).toInt();
+    final response = await client.rpc(
+      'get_posts_page',
+      params: {
+        'p_user_id': userId,
+        'p_before_created_at': beforeCreatedAt?.toUtc().toIso8601String(),
+        'p_before_id': beforeId,
+        'p_limit': safeLimit,
+      },
+    );
 
-    if (userId != null) {
-      query = query.eq('user_id', userId);
-    }
-
-    final response = await query.order('created_at', ascending: false);
-
-    final rows = List<Map<String, dynamic>>.from(response);
-
-    if (rows.isEmpty) return [];
-
-    final userIds = rows
-        .map((row) => row['user_id'] as String)
-        .toSet()
-        .toList();
-
-    final postIds = rows.map((row) => row['id'] as String).toList();
-
-    // These three independent lookups run together instead of waiting
-    // for each other, reducing the time required to render the first feed.
-    final relatedRows = await Future.wait<dynamic>([
-      client
-          .from('profiles')
-          .select('id, full_name, username, avatar_url')
-          .inFilter('id', userIds),
-      client
-          .from('post_likes')
-          .select('post_id, user_id')
-          .inFilter('post_id', postIds),
-      client
-          .from('follows')
-          .select('follower_id, following_id')
-          .inFilter('following_id', userIds),
-    ]);
-
-    final profilesResponse = relatedRows[0] as List;
-    final likesResponse = relatedRows[1] as List;
-    final followsResponse = relatedRows[2] as List;
-
-    final profiles = <String, Map<String, dynamic>>{};
-
-    for (final profile in profilesResponse) {
-      profiles[profile['id'] as String] = Map<String, dynamic>.from(profile);
-    }
-
-    final likeCounts = <String, int>{};
-    final likedPostIds = <String>{};
-    final signedInUserId = currentUserId;
-
-    for (final like in likesResponse) {
-      final id = like['post_id'] as String;
-
-      likeCounts[id] = (likeCounts[id] ?? 0) + 1;
-
-      if (like['user_id'] == signedInUserId) {
-        likedPostIds.add(id);
-      }
-    }
-
-    final followerCounts = <String, int>{};
-    final followingUserIds = <String>{};
-
-    for (final follow in followsResponse) {
-      final followedId = follow['following_id'] as String;
-
-      followerCounts[followedId] = (followerCounts[followedId] ?? 0) + 1;
-
-      if (follow['follower_id'] == signedInUserId) {
-        followingUserIds.add(followedId);
-      }
-    }
-
+    final rows = List<Map<String, dynamic>>.from(response as List);
     return rows.map((row) {
-      final id = row['id'] as String;
-      final ownerId = row['user_id'] as String;
-      final profile = profiles[ownerId] ?? {};
       final mediaPath = row['media_path'] as String;
-
       return Post(
-        id: id,
-        userId: ownerId,
+        id: row['id'] as String,
+        userId: row['user_id'] as String,
         caption: row['caption'] as String? ?? '',
         mediaPath: mediaPath,
         mediaType: row['media_type'] as String? ?? 'image',
         createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
-        likesCount: likeCounts[id] ?? 0,
-        followersCount: followerCounts[ownerId] ?? 0,
+        likesCount: (row['likes_count'] as num?)?.toInt() ?? 0,
+        followersCount: (row['followers_count'] as num?)?.toInt() ?? 0,
         mediaUrl: client.storage.from('post-media').getPublicUrl(mediaPath),
-        fullName: profile['full_name'] as String? ?? '',
-        username: profile['username'] as String? ?? '',
-        avatarUrl: profile['avatar_url'] as String?,
-        isLiked: likedPostIds.contains(id),
-        isFollowing: followingUserIds.contains(ownerId),
+        fullName: row['full_name'] as String? ?? '',
+        username: row['username'] as String? ?? '',
+        avatarUrl: row['avatar_url'] as String?,
+        isLiked: row['is_liked'] as bool? ?? false,
+        isFollowing: row['is_following'] as bool? ?? false,
       );
-    }).toList();
+    }).toList(growable: false);
   }
 
   Future<void> toggleLike(String postId, bool currentlyLiked) async {

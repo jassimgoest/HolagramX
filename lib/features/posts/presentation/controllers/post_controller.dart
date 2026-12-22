@@ -8,13 +8,22 @@ class PostController extends ChangeNotifier {
 
   PostController(this.repository);
 
+  static const int pageSize = 20;
+
   List<Post> posts = [];
+  Post? _nextCursor;
+  bool _hasMorePosts = true;
+  bool _isLoadingMore = false;
+
+  bool get hasMorePosts => _hasMorePosts;
+  bool get isLoadingMore => _isLoadingMore;
 
   final Set<String> _likingPostIds = {};
   final Set<String> _followingUserIds = {};
 
   bool isLoading = true;
   bool _disposed = false;
+  int _feedGeneration = 0;
   String? errorMessage;
 
   // Post navigation request.
@@ -37,6 +46,9 @@ class PostController extends ChangeNotifier {
   }
 
   Future<void> loadPosts() async {
+    final generation = ++_feedGeneration;
+    _isLoadingMore = false;
+
     // Keep existing posts visible during refresh.
     if (posts.isEmpty) {
       isLoading = true;
@@ -46,18 +58,63 @@ class PostController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
 
     try {
-      final freshPosts = await repository.fetchPosts();
+      final freshPosts = await repository.fetchPosts(
+        limit: pageSize,
+      );
+      if (_disposed || generation != _feedGeneration) return;
       posts = freshPosts;
+      _nextCursor = freshPosts.isEmpty ? null : freshPosts.last;
+      _hasMorePosts = freshPosts.length == pageSize;
     } catch (e) {
-      errorMessage = e.toString();
+      if (generation == _feedGeneration) errorMessage = e.toString();
     } finally {
-      isLoading = false;
-      if (!_disposed) notifyListeners();
+      if (generation == _feedGeneration) {
+        isLoading = false;
+        if (!_disposed) notifyListeners();
+      }
     }
   }
 
   Future<List<Post>> loadUserPosts(String userId) {
     return repository.fetchPosts(userId: userId);
+  }
+
+  Future<void> loadMorePosts() async {
+    if (_disposed || _isLoadingMore || !_hasMorePosts) return;
+
+    _isLoadingMore = true;
+    final generation = _feedGeneration;
+    if (!_disposed) notifyListeners();
+
+    try {
+      final cursor = _nextCursor;
+      if (cursor == null) {
+        _hasMorePosts = false;
+        return;
+      }
+      final nextPage = await repository.fetchPosts(
+        beforeCreatedAt: cursor.createdAt,
+        beforeId: cursor.id,
+        limit: pageSize,
+      );
+      if (_disposed || generation != _feedGeneration) return;
+
+      final knownIds = posts.map((post) => post.id).toSet();
+      final newPosts = nextPage
+          .where((post) => knownIds.add(post.id))
+          .toList(growable: false);
+
+      posts = [...posts, ...newPosts];
+      _nextCursor = nextPage.isEmpty ? cursor : nextPage.last;
+      _hasMorePosts = nextPage.length == pageSize;
+    } catch (e) {
+      if (generation == _feedGeneration) errorMessage = e.toString();
+    } finally {
+      if (generation == _feedGeneration) {
+        _isLoadingMore = false;
+        if (!_disposed) notifyListeners();
+      }
+    }
   }
 
   Future<void> createPost({
