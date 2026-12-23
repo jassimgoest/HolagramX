@@ -32,6 +32,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
   int followingCount = 0;
 
   bool isFollowing = false;
+  bool hasPendingRequest = false;
   bool isPrivateAccount = false;
   bool canViewPosts = true;
   bool isLoading = true;
@@ -72,6 +73,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
           'can_view_profile_content',
           params: {'p_profile_id': widget.userId},
         ),
+        postRepository.hasPendingFollowRequest(widget.userId),
       ]);
 
       final profileData = Map<String, dynamic>.from(results[0] as Map);
@@ -82,6 +84,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
       final userPosts = results[2] as List<Post>;
       final privateAccount = profileData['is_private'] as bool? ?? false;
       final canViewPrivatePosts = results[3] as bool? ?? false;
+      final pendingRequest = results[4] as bool? ?? false;
 
       final followingState = stats['is_following'] as bool? ?? false;
       final nextFollowersCount =
@@ -97,6 +100,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
         followingCount = nextFollowingCount;
         posts = userPosts;
         isFollowing = followingState;
+        hasPendingRequest = pendingRequest;
         isPrivateAccount = privateAccount;
         canViewPosts = !privateAccount || canViewPrivatePosts;
         isLoading = false;
@@ -114,32 +118,49 @@ class _UserProfilePageState extends State<UserProfilePage> {
   Future<void> toggleFollow() async {
     if (isFollowLoading || isMe) return;
 
-    final previousState = isFollowing;
-
-    setState(() {
-      isFollowLoading = true;
-      isFollowing = !previousState;
-      followersCount += previousState ? -1 : 1;
-    });
+    final wasFollowing = isFollowing;
+    setState(() => isFollowLoading = true);
 
     try {
-      await postRepository.toggleFollow(widget.userId, previousState);
+      if (wasFollowing) {
+        await postRepository.unfollow(widget.userId);
+        if (!mounted) return;
+        setState(() {
+          isFollowing = false;
+          followersCount = (followersCount - 1).clamp(0, 1 << 30).toInt();
+          canViewPosts = !isPrivateAccount;
+          posts = isPrivateAccount ? [] : posts;
+        });
+      } else if (hasPendingRequest && isPrivateAccount) {
+        await client
+            .from('follow_requests')
+            .delete()
+            .eq('requester_id', currentUserId)
+            .eq('target_user_id', widget.userId)
+            .eq('status', 'pending');
+        if (!mounted) return;
+        setState(() => hasPendingRequest = false);
+      } else {
+        final result = await postRepository.requestFollow(widget.userId);
+        if (!mounted) return;
+        if (result == 'following') {
+          setState(() {
+            isFollowing = true;
+            followersCount += 1;
+            canViewPosts = true;
+          });
+          await loadProfile();
+        } else {
+          setState(() => hasPendingRequest = true);
+        }
+      }
     } catch (e) {
       if (!mounted) return;
-
-      setState(() {
-        isFollowing = previousState;
-        followersCount += previousState ? 1 : -1;
-      });
-
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Follow failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not update follow status: $e')),
+      );
     } finally {
-      if (mounted) {
-        setState(() {
-          isFollowLoading = false;
-        });
-      }
+      if (mounted) setState(() => isFollowLoading = false);
     }
   }
 
@@ -362,7 +383,11 @@ class _UserProfilePageState extends State<UserProfilePage> {
                               ),
                             ),
                             child: Text(
-                              isFollowing ? 'Following' : 'Follow',
+                              isFollowing
+                                  ? 'Following'
+                                  : hasPendingRequest
+                                      ? 'Requested'
+                                      : 'Follow',
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                               ),
@@ -413,8 +438,10 @@ class _UserProfilePageState extends State<UserProfilePage> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'Posts are visible only when both accounts follow each other.',
+                      Text(
+                        hasPendingRequest
+                            ? 'Your follow request is waiting for approval.'
+                            : 'Send a follow request to see this account’s posts.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppColors.muted),
                       ),

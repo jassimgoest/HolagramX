@@ -498,7 +498,7 @@ class _PostCard extends StatelessWidget {
                             }
                           }
                         },
-                        child: Text(post.isFollowing ? 'Following' : 'Follow'),
+                        child: Text(post.isFollowing ? 'Following' : post.isFollowRequested ? 'Requested' : 'Follow'),
                       ),
                   ],
                 ),

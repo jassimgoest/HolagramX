@@ -15,6 +15,7 @@ class Post {
 
   final bool isLiked;
   final bool isFollowing;
+  final bool isFollowRequested;
 
   const Post({
     required this.id,
@@ -31,5 +32,6 @@ class Post {
     this.avatarUrl,
     this.isLiked = false,
     this.isFollowing = false,
+    this.isFollowRequested = false,
   });
 }
