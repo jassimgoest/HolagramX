@@ -84,6 +84,7 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
 
     if (!mounted) return;
 
+    _postKeys.remove(postId);
     controller.clearPendingPost(postId);
     _scheduledPostId = null;
   }
@@ -227,10 +228,11 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
 
                 final post = controller.posts[index];
 
-                final postKey = _postKeys.putIfAbsent(
-                  post.id,
-                  () => GlobalKey(),
-                );
+                // A GlobalKey on every post is expensive and never released, so
+                // only the post that was requested for scrolling gets one.
+                final Key postKey = post.id == controller.pendingPostId
+                    ? _postKeys.putIfAbsent(post.id, () => GlobalKey())
+                    : ValueKey<String>(post.id);
 
                 return _PostCard(
                   key: postKey,
@@ -418,6 +420,11 @@ class _PostCard extends StatelessWidget {
               width: double.infinity,
               height: 350,
               fit: BoxFit.cover,
+              // Decode at screen size instead of full camera resolution.
+              cacheWidth:
+                  (MediaQuery.sizeOf(context).width *
+                          MediaQuery.devicePixelRatioOf(context))
+                      .round(),
               loadingBuilder: (context, child, progress) {
                 if (progress == null) return child;
 
@@ -498,7 +505,13 @@ class _PostCard extends StatelessWidget {
                             }
                           }
                         },
-                        child: Text(post.isFollowing ? 'Following' : post.isFollowRequested ? 'Requested' : 'Follow'),
+                        child: Text(
+                          post.isFollowing
+                              ? 'Following'
+                              : post.isFollowRequested
+                              ? 'Requested'
+                              : 'Follow',
+                        ),
                       ),
                   ],
                 ),

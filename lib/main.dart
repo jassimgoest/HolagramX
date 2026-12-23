@@ -18,10 +18,8 @@ Future<void> main() async {
   );
 
   if (supabaseUrl.isEmpty || supabasePublishableKey.isEmpty) {
-    throw StateError(
-      'Supabase configuration is missing. '
-      'Provide SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.',
-    );
+    runApp(const _ConfigErrorApp());
+    return;
   }
 
   await Supabase.initialize(
@@ -97,6 +95,36 @@ class _HolagramXState extends State<HolagramX> {
             database: widget.database,
           );
         },
+      ),
+    );
+  }
+}
+
+/// Shown instead of a blank screen when the Supabase keys were not provided.
+class _ConfigErrorApp extends StatelessWidget {
+  const _ConfigErrorApp();
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'HolagramX',
+      theme: AppTheme.darkTheme,
+      home: const Scaffold(
+        body: Center(
+          child: Padding(
+            padding: EdgeInsets.all(28),
+            child: Text(
+              'Supabase is not configured.\n\n'
+              'Run the app with:\n'
+              '--dart-define-from-file=env.json\n\n'
+              'or pass SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY '
+              'with --dart-define.',
+              textAlign: TextAlign.center,
+              style: TextStyle(height: 1.5),
+            ),
+          ),
+        ),
       ),
     );
   }

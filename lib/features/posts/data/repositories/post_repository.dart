@@ -4,7 +4,21 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/entities/post.dart';
 
+class _SignedUrl {
+  final String url;
+  final DateTime reuseUntil;
+
+  const _SignedUrl(this.url, this.reuseUntil);
+}
+
 class PostRepository {
+  static const int _maxConcurrentSigning = 6;
+  static const int _signedUrlSeconds = 60 * 60;
+  static const int _maxCachedUrls = 600;
+
+  // Shared by every PostRepository instance (feed, profile, explore).
+  static final Map<String, _SignedUrl> _signedUrlCache = {};
+
   final SupabaseClient client = Supabase.instance.client;
 
   String get currentUserId {
@@ -63,7 +77,7 @@ class PostRepository {
 
   Future<List<Post>> fetchPosts({
     String? userId,
-    int limit = 1000,
+    int limit = 20,
     DateTime? beforeCreatedAt,
     String? beforeId,
   }) async {
@@ -79,35 +93,73 @@ class PostRepository {
     );
 
     final rows = List<Map<String, dynamic>>.from(response as List);
-    return Future.wait(
-      rows
-          .map((row) async {
-            final mediaPath = row['media_path'] as String;
-            // post-media is a private bucket; signed URLs are issued only after
-            // Storage RLS confirms that the current user may access this media.
-            final mediaUrl = await client.storage
-                .from('post-media')
-                .createSignedUrl(mediaPath, 60 * 60);
 
-            return Post(
-              id: row['id'] as String,
-              userId: row['user_id'] as String,
-              caption: row['caption'] as String? ?? '',
-              mediaPath: mediaPath,
-              mediaType: row['media_type'] as String? ?? 'image',
-              createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
-              likesCount: (row['likes_count'] as num?)?.toInt() ?? 0,
-              followersCount: (row['followers_count'] as num?)?.toInt() ?? 0,
-              mediaUrl: mediaUrl,
-              fullName: row['full_name'] as String? ?? '',
-              username: row['username'] as String? ?? '',
-              avatarUrl: row['avatar_url'] as String?,
-              isLiked: row['is_liked'] as bool? ?? false,
-              isFollowing: row['is_following'] as bool? ?? false,
-            );
-          })
-          .toList(growable: false),
+    // Sign media in small batches: a profile can contain up to 1,000 posts and
+    // firing that many requests at once freezes the app and the network.
+    final posts = <Post>[];
+    for (var i = 0; i < rows.length; i += _maxConcurrentSigning) {
+      final batch = rows.skip(i).take(_maxConcurrentSigning);
+      posts.addAll(await Future.wait(batch.map(_postFromRow)));
+    }
+
+    return posts;
+  }
+
+  Future<Post> _postFromRow(Map<String, dynamic> row) async {
+    final mediaPath = row['media_path'] as String;
+
+    return Post(
+      id: row['id'] as String,
+      userId: row['user_id'] as String,
+      caption: row['caption'] as String? ?? '',
+      mediaPath: mediaPath,
+      mediaType: row['media_type'] as String? ?? 'image',
+      createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
+      likesCount: (row['likes_count'] as num?)?.toInt() ?? 0,
+      followersCount: (row['followers_count'] as num?)?.toInt() ?? 0,
+      mediaUrl: await _signedMediaUrl(mediaPath),
+      fullName: row['full_name'] as String? ?? '',
+      username: row['username'] as String? ?? '',
+      avatarUrl: row['avatar_url'] as String?,
+      isLiked: row['is_liked'] as bool? ?? false,
+      isFollowing: row['is_following'] as bool? ?? false,
     );
+  }
+
+  /// post-media is a private bucket; signed URLs are issued only after
+  /// Storage RLS confirms that the current user may access this media.
+  ///
+  /// URLs are reused for a while so a refresh does not request new ones and
+  /// Flutter's image cache keeps recognising (and not re-downloading) images.
+  /// A post whose media cannot be signed is still returned, without a URL.
+  Future<String> _signedMediaUrl(String mediaPath) async {
+    final cacheKey = '${client.auth.currentUser?.id ?? ''}|$mediaPath';
+    final now = DateTime.now();
+
+    final cached = _signedUrlCache[cacheKey];
+    if (cached != null && now.isBefore(cached.reuseUntil)) return cached.url;
+
+    try {
+      final url = await client.storage
+          .from('post-media')
+          .createSignedUrl(mediaPath, _signedUrlSeconds);
+
+      if (_signedUrlCache.length >= _maxCachedUrls) {
+        _signedUrlCache.removeWhere(
+          (_, value) => !now.isBefore(value.reuseUntil),
+        );
+        if (_signedUrlCache.length >= _maxCachedUrls) _signedUrlCache.clear();
+      }
+
+      _signedUrlCache[cacheKey] = _SignedUrl(
+        url,
+        now.add(const Duration(minutes: 45)),
+      );
+
+      return url;
+    } catch (_) {
+      return '';
+    }
   }
 
   Future<void> toggleLike(String postId, bool currentlyLiked) async {
@@ -156,7 +208,10 @@ class PostRepository {
   }
 
   // Kept for feed callers; private accounts are routed through the request RPC.
-  Future<String> toggleFollow(String targetUserId, bool currentlyFollowing) async {
+  Future<String> toggleFollow(
+    String targetUserId,
+    bool currentlyFollowing,
+  ) async {
     if (currentlyFollowing) {
       await unfollow(targetUserId);
       return 'unfollowed';
@@ -178,7 +233,9 @@ class PostRepository {
   Future<List<Map<String, dynamic>>> getIncomingFollowRequests() async {
     final rows = await client
         .from('follow_requests')
-        .select('id, requester_id, target_user_id, created_at, requester:profiles!follow_requests_requester_id_fkey(id, full_name, username, avatar_url)')
+        .select(
+          'id, requester_id, target_user_id, created_at, requester:profiles!follow_requests_requester_id_fkey(id, full_name, username, avatar_url)',
+        )
         .eq('target_user_id', currentUserId)
         .eq('status', 'pending')
         .order('created_at', ascending: false);
@@ -228,6 +285,12 @@ class PostRepository {
         return 'image/gif';
       case 'heic':
         return 'image/heic';
+      case 'mp4':
+        return 'video/mp4';
+      case 'mov':
+        return 'video/quicktime';
+      case 'webm':
+        return 'video/webm';
       default:
         return 'image/jpeg';
     }
