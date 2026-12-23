@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/utils/image_sizing.dart';
 import '../../data/repositories/group_chat_repository.dart';
 import '../../domain/entities/group_chat.dart';
 
@@ -679,9 +680,9 @@ class _GroupChatPageState extends State<GroupChatPage> {
       final file = type == 'image'
           ? await _picker.pickImage(
               source: ImageSource.gallery,
-              imageQuality: 82,
-              maxWidth: 1920,
-              maxHeight: 1920,
+              imageQuality: 90,
+              maxWidth: 2048,
+              maxHeight: 2048,
             )
           : await _picker.pickVideo(
               source: ImageSource.gallery,
@@ -818,7 +819,8 @@ class _GroupChatPageState extends State<GroupChatPage> {
             width: 220,
             height: 165,
             fit: BoxFit.cover,
-            cacheWidth: 660,
+            cacheWidth: imageCacheWidth(context, 220),
+            filterQuality: FilterQuality.medium,
             errorBuilder: (context, error, stackTrace) => const SizedBox(
               width: 220,
               height: 120,

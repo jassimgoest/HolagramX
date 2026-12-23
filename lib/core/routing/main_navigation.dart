@@ -64,6 +64,7 @@ class _MainNavigationState extends State<MainNavigation> {
       ),
       ProfilePage(
         database: widget.database,
+        chatController: chatController,
         onOpenPost: (postId) {
           setState(() {
             selectedIndex = 0;

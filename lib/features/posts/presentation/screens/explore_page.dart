@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/utils/image_sizing.dart';
 import '../../../chats/domain/entities/chat_contact.dart';
 import '../../../chats/presentation/controllers/chat_controller.dart';
 import '../../../posts/domain/entities/post.dart';
@@ -285,7 +286,11 @@ class _ExplorePageState extends State<ExplorePage> {
                   Image.network(
                     post.mediaUrl,
                     fit: BoxFit.cover,
-                    cacheWidth: 360,
+                    cacheWidth: imageCacheWidth(
+                      context,
+                      gridCellWidth(context),
+                    ),
+                    filterQuality: FilterQuality.medium,
                     errorBuilder: (_, _, _) => _postFallback(),
                   )
                 else

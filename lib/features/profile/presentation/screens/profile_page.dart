@@ -10,15 +10,25 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/utils/image_sizing.dart';
+import '../../../chats/presentation/controllers/chat_controller.dart';
 import '../../../posts/data/repositories/post_repository.dart';
 import '../../../posts/domain/entities/post.dart';
+import '../../data/repositories/follow_list_repository.dart';
+import 'follow_list_page.dart';
 import 'settings_page.dart';
 
 class ProfilePage extends StatefulWidget {
   final AppDatabase database;
   final ValueChanged<String>? onOpenPost;
+  final ChatController chatController;
 
-  const ProfilePage({super.key, required this.database, this.onOpenPost});
+  const ProfilePage({
+    super.key,
+    required this.database,
+    required this.chatController,
+    this.onOpenPost,
+  });
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -514,7 +524,11 @@ class _ProfilePageState extends State<ProfilePage>
                     mediaUrl,
                     width: double.infinity,
                     fit: BoxFit.contain,
-                    cacheWidth: 1080,
+                    cacheWidth: imageCacheWidth(
+                      context,
+                      MediaQuery.sizeOf(context).width,
+                    ),
+                    filterQuality: FilterQuality.high,
                     errorBuilder: (context, error, stackTrace) {
                       return brokenMedia();
                     },
@@ -589,8 +603,27 @@ class _ProfilePageState extends State<ProfilePage>
     );
   }
 
-  Widget buildStat(String value, String label) {
-    return Column(
+  void openFollowList(FollowListKind kind) {
+    final id = userId;
+    if (id == null) return;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FollowListPage(
+          profileId: id,
+          title: username.isNotEmpty ? '@$username' : name,
+          initialKind: kind,
+          chatController: widget.chatController,
+          followersCount: followersCount,
+          followingCount: followingCount,
+        ),
+      ),
+    );
+  }
+
+  Widget buildStat(String value, String label, {VoidCallback? onTap}) {
+    final content = Column(
       children: [
         Text(
           value,
@@ -606,6 +639,17 @@ class _ProfilePageState extends State<ProfilePage>
           style: const TextStyle(color: AppColors.muted, fontSize: 12),
         ),
       ],
+    );
+
+    if (onTap == null) return content;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: content,
+      ),
     );
   }
 
@@ -704,7 +748,8 @@ class _ProfilePageState extends State<ProfilePage>
                 Image.network(
                   mediaUrl,
                   fit: BoxFit.cover,
-                  cacheWidth: 360,
+                  cacheWidth: imageCacheWidth(context, gridCellWidth(context)),
+                  filterQuality: FilterQuality.medium,
                   errorBuilder: (context, error, stackTrace) {
                     return Container(
                       color: AppColors.surfaceLight,
@@ -810,8 +855,18 @@ class _ProfilePageState extends State<ProfilePage>
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
                           buildStat(posts.length.toString(), 'Posts'),
-                          buildStat(followersCount.toString(), 'Followers'),
-                          buildStat(followingCount.toString(), 'Following'),
+                          buildStat(
+                            followersCount.toString(),
+                            'Followers',
+                            onTap: () =>
+                                openFollowList(FollowListKind.followers),
+                          ),
+                          buildStat(
+                            followingCount.toString(),
+                            'Following',
+                            onTap: () =>
+                                openFollowList(FollowListKind.following),
+                          ),
                         ],
                       ),
                     ),

@@ -5,7 +5,10 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../chats/presentation/controllers/chat_controller.dart';
 import '../../../chats/presentation/screens/chat_page.dart';
 import '../../../posts/domain/entities/post.dart';
+import '../../../../shared/utils/image_sizing.dart';
 import '../../../posts/data/repositories/post_repository.dart';
+import '../../data/repositories/follow_list_repository.dart';
+import 'follow_list_page.dart';
 
 class UserProfilePage extends StatefulWidget {
   final String userId;
@@ -195,6 +198,22 @@ class _UserProfilePageState extends State<UserProfilePage> {
         isLoading = false;
       });
     }
+  }
+
+  void _openFollowList(FollowListKind kind) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FollowListPage(
+          profileId: widget.userId,
+          title: displayName,
+          initialKind: kind,
+          chatController: widget.chatController,
+          followersCount: followersCount,
+          followingCount: followingCount,
+        ),
+      ),
+    );
   }
 
   Future<void> toggleFollow() async {
@@ -418,8 +437,16 @@ class _UserProfilePageState extends State<UserProfilePage> {
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
                       _StatItem(label: 'Posts', count: posts.length),
-                      _StatItem(label: 'Followers', count: followersCount),
-                      _StatItem(label: 'Following', count: followingCount),
+                      _StatItem(
+                        label: 'Followers',
+                        count: followersCount,
+                        onTap: () => _openFollowList(FollowListKind.followers),
+                      ),
+                      _StatItem(
+                        label: 'Following',
+                        count: followingCount,
+                        onTap: () => _openFollowList(FollowListKind.following),
+                      ),
                     ],
                   ),
                   if (!isMe) ...[
@@ -559,7 +586,11 @@ class _UserProfilePageState extends State<UserProfilePage> {
                           ? Image.network(
                               post.mediaUrl,
                               fit: BoxFit.cover,
-                              cacheWidth: 360,
+                              cacheWidth: imageCacheWidth(
+                                context,
+                                gridCellWidth(context),
+                              ),
+                              filterQuality: FilterQuality.medium,
                               errorBuilder: (context, error, stackTrace) {
                                 return const Icon(
                                   Icons.broken_image_outlined,
@@ -614,7 +645,11 @@ class _UserProfilePageState extends State<UserProfilePage> {
               Image.network(
                 post.mediaUrl,
                 fit: BoxFit.contain,
-                cacheWidth: 1080,
+                cacheWidth: imageCacheWidth(
+                  context,
+                  MediaQuery.sizeOf(context).width,
+                ),
+                filterQuality: FilterQuality.high,
               )
             else
               const Padding(
@@ -643,12 +678,13 @@ class _UserProfilePageState extends State<UserProfilePage> {
 class _StatItem extends StatelessWidget {
   final String label;
   final int count;
+  final VoidCallback? onTap;
 
-  const _StatItem({required this.label, required this.count});
+  const _StatItem({required this.label, required this.count, this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final content = Column(
       children: [
         Text(
           '$count',
@@ -661,6 +697,17 @@ class _StatItem extends StatelessWidget {
         const SizedBox(height: 4),
         Text(label, style: const TextStyle(color: AppColors.muted)),
       ],
+    );
+
+    if (onTap == null) return content;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        child: content,
+      ),
     );
   }
 }
