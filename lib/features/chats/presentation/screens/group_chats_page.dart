@@ -43,9 +43,7 @@ class _GroupChatsPageState extends State<GroupChatsPage> {
   void _openGroup(GroupSummary group) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => GroupChatPage(group: group),
-      ),
+      MaterialPageRoute(builder: (_) => GroupChatPage(group: group)),
     ).then((_) {
       if (mounted) _refresh();
     });
@@ -58,9 +56,23 @@ class _GroupChatsPageState extends State<GroupChatsPage> {
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('GROUP CHATS', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+            Text(
+              'GROUP CHATS',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.2,
+              ),
+            ),
             SizedBox(height: 2),
-            Text('Talk together on HolagramX', style: TextStyle(fontSize: 11, color: AppColors.muted, fontWeight: FontWeight.normal)),
+            Text(
+              'Talk together on HolagramX',
+              style: TextStyle(
+                fontSize: 11,
+                color: AppColors.muted,
+                fontWeight: FontWeight.normal,
+              ),
+            ),
           ],
         ),
         actions: [
@@ -83,14 +95,19 @@ class _GroupChatsPageState extends State<GroupChatsPage> {
           future: _groupsFuture,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator(color: AppColors.mint));
+              return const Center(
+                child: CircularProgressIndicator(color: AppColors.mint),
+              );
             }
             if (snapshot.hasError) {
               return _GroupEmptyState(
                 icon: Icons.wifi_off_rounded,
                 title: 'Could not load groups',
                 subtitle: 'Check your connection and pull to refresh.',
-                action: TextButton(onPressed: _refresh, child: const Text('Try again')),
+                action: TextButton(
+                  onPressed: _refresh,
+                  child: const Text('Try again'),
+                ),
               );
             }
             final groups = snapshot.data ?? const <GroupSummary>[];
@@ -102,7 +119,8 @@ class _GroupChatsPageState extends State<GroupChatsPage> {
                   _GroupEmptyState(
                     icon: Icons.groups_2_outlined,
                     title: 'No group chats yet',
-                    subtitle: 'Create a group and invite people who follow you back.',
+                    subtitle:
+                        'Create a group and invite people who follow you back.',
                   ),
                 ],
               );
@@ -130,27 +148,56 @@ class _GroupChatsPageState extends State<GroupChatsPage> {
                             decoration: BoxDecoration(
                               color: AppColors.mint.withValues(alpha: .12),
                               borderRadius: BorderRadius.circular(17),
-                              border: Border.all(color: AppColors.mint.withValues(alpha: .22)),
+                              border: Border.all(
+                                color: AppColors.mint.withValues(alpha: .22),
+                              ),
                             ),
-                            child: const Icon(Icons.groups_rounded, color: AppColors.mint, size: 27),
+                            child: const Icon(
+                              Icons.groups_rounded,
+                              color: AppColors.mint,
+                              size: 27,
+                            ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(group.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: AppColors.ivory, fontWeight: FontWeight.w700, fontSize: 15)),
+                                Text(
+                                  group.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: AppColors.ivory,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
                                 const SizedBox(height: 5),
-                                Text(group.lastMessage, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                                Text(
+                                  group.lastMessage,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: AppColors.muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
                                 const SizedBox(height: 4),
-                                Text('${group.memberCount} members',
-                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 10)),
+                                Text(
+                                  '${group.memberCount} members',
+                                  style: const TextStyle(
+                                    color: AppColors.textSecondary,
+                                    fontSize: 10,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
-                          const Icon(Icons.chevron_right_rounded, color: AppColors.muted),
+                          const Icon(
+                            Icons.chevron_right_rounded,
+                            color: AppColors.muted,
+                          ),
                         ],
                       ),
                     ),
@@ -211,10 +258,13 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
   List<GroupCandidate> get _filteredCandidates {
     final query = _searchController.text.trim().toLowerCase();
     if (query.isEmpty) return _candidates;
-    return _candidates.where((candidate) =>
-      candidate.name.toLowerCase().contains(query) ||
-      candidate.username.toLowerCase().contains(query)
-    ).toList();
+    return _candidates
+        .where(
+          (candidate) =>
+              candidate.name.toLowerCase().contains(query) ||
+              candidate.username.toLowerCase().contains(query),
+        )
+        .toList();
   }
 
   Future<void> _submit() async {
@@ -235,9 +285,15 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
 
     try {
       if (_isAdding) {
-        await _repository.addMembers(widget.existingGroupId!, _selectedIds.toList());
+        await _repository.addMembers(
+          widget.existingGroupId!,
+          _selectedIds.toList(),
+        );
       } else {
-        await _repository.createGroup(_nameController.text, _selectedIds.toList());
+        await _repository.createGroup(
+          _nameController.text,
+          _selectedIds.toList(),
+        );
       }
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -262,8 +318,14 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
     final candidates = _filteredCandidates;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isAdding ? 'ADD MEMBERS' : 'CREATE GROUP',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: 1)),
+        title: Text(
+          _isAdding ? 'ADD MEMBERS' : 'CREATE GROUP',
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1,
+          ),
+        ),
       ),
       body: Column(
         children: [
@@ -297,62 +359,108 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
             child: Row(
               children: [
                 const Expanded(
-                  child: Text('Only mutual followers appear here.',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                  child: Text(
+                    'Only mutual followers appear here.',
+                    style: TextStyle(color: AppColors.muted, fontSize: 12),
+                  ),
                 ),
-                Text('${_selectedIds.length} selected',
-                  style: const TextStyle(color: AppColors.mint, fontWeight: FontWeight.w700, fontSize: 12)),
+                Text(
+                  '${_selectedIds.length} selected',
+                  style: const TextStyle(
+                    color: AppColors.mint,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
               ],
             ),
           ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Text(_error!, style: const TextStyle(color: AppColors.error, fontSize: 12)),
+              child: Text(
+                _error!,
+                style: const TextStyle(color: AppColors.error, fontSize: 12),
+              ),
             ),
           Expanded(
             child: _loading
-              ? const Center(child: CircularProgressIndicator(color: AppColors.mint))
-              : _error != null && _candidates.isEmpty
-                ? _GroupEmptyState(icon: Icons.wifi_off_rounded, title: 'Could not load people', subtitle: _error!,
-                    action: TextButton(onPressed: () { setState(() { _loading = true; _error = null; }); _loadCandidates(); }, child: const Text('Retry')))
-                : candidates.isEmpty
-                  ? const _GroupEmptyState(icon: Icons.people_outline, title: 'No eligible people', subtitle: 'You need a mutual follow before adding someone.')
-                  : ListView.builder(
-                      itemCount: candidates.length,
-                      itemBuilder: (context, index) {
-                        final person = candidates[index];
-                        final selected = _selectedIds.contains(person.id);
-                        return ListTile(
-                          leading: _PersonAvatar(person: person),
-                          title: Text(person.name, style: const TextStyle(color: AppColors.ivory, fontWeight: FontWeight.w600)),
-                          subtitle: Text('@${person.username}', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
-                          trailing: Checkbox(
-                            value: selected,
-                            activeColor: AppColors.mint,
-                            checkColor: AppColors.background,
-                            onChanged: _saving ? null : (value) {
-                              setState(() {
-                                if (value == true) {
-                                  _selectedIds.add(person.id);
-                                } else {
-                                  _selectedIds.remove(person.id);
-                                }
-                              });
-                            },
-                          ),
-                          onTap: _saving ? null : () {
-                            setState(() {
-                              if (selected) {
-                                _selectedIds.remove(person.id);
-                              } else {
-                                _selectedIds.add(person.id);
-                              }
-                            });
-                          },
-                        );
+                ? const Center(
+                    child: CircularProgressIndicator(color: AppColors.mint),
+                  )
+                : _error != null && _candidates.isEmpty
+                ? _GroupEmptyState(
+                    icon: Icons.wifi_off_rounded,
+                    title: 'Could not load people',
+                    subtitle: _error!,
+                    action: TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _loading = true;
+                          _error = null;
+                        });
+                        _loadCandidates();
                       },
+                      child: const Text('Retry'),
                     ),
+                  )
+                : candidates.isEmpty
+                ? const _GroupEmptyState(
+                    icon: Icons.people_outline,
+                    title: 'No eligible people',
+                    subtitle: 'You need a mutual follow before adding someone.',
+                  )
+                : ListView.builder(
+                    itemCount: candidates.length,
+                    itemBuilder: (context, index) {
+                      final person = candidates[index];
+                      final selected = _selectedIds.contains(person.id);
+                      return ListTile(
+                        leading: _PersonAvatar(person: person),
+                        title: Text(
+                          person.name,
+                          style: const TextStyle(
+                            color: AppColors.ivory,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '@${person.username}',
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12,
+                          ),
+                        ),
+                        trailing: Checkbox(
+                          value: selected,
+                          activeColor: AppColors.mint,
+                          checkColor: AppColors.background,
+                          onChanged: _saving
+                              ? null
+                              : (value) {
+                                  setState(() {
+                                    if (value == true) {
+                                      _selectedIds.add(person.id);
+                                    } else {
+                                      _selectedIds.remove(person.id);
+                                    }
+                                  });
+                                },
+                        ),
+                        onTap: _saving
+                            ? null
+                            : () {
+                                setState(() {
+                                  if (selected) {
+                                    _selectedIds.remove(person.id);
+                                  } else {
+                                    _selectedIds.add(person.id);
+                                  }
+                                });
+                              },
+                      );
+                    },
+                  ),
           ),
           SafeArea(
             top: false,
@@ -363,9 +471,26 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
                 child: FilledButton.icon(
                   onPressed: _saving ? null : _submit,
                   icon: _saving
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.background))
-                    : Icon(_isAdding ? Icons.person_add_alt_1_rounded : Icons.group_add_rounded),
-                  label: Text(_saving ? 'Please wait…' : _isAdding ? 'Add selected members' : 'Create group'),
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.background,
+                          ),
+                        )
+                      : Icon(
+                          _isAdding
+                              ? Icons.person_add_alt_1_rounded
+                              : Icons.group_add_rounded,
+                        ),
+                  label: Text(
+                    _saving
+                        ? 'Please wait…'
+                        : _isAdding
+                        ? 'Add selected members'
+                        : 'Create group',
+                  ),
                 ),
               ),
             ),
@@ -458,9 +583,11 @@ class _GroupChatPageState extends State<GroupChatPage> {
   }
 
   void _onScroll() {
-    if (_disposed || !_scrollController.hasClients ||
+    if (_disposed ||
+        !_scrollController.hasClients ||
         _scrollController.position.pixels > 120 ||
-        !_hasMoreOlder || _loadingOlder) {
+        !_hasMoreOlder ||
+        _loadingOlder) {
       return;
     }
     _loadOlderMessages();
@@ -486,7 +613,8 @@ class _GroupChatPageState extends State<GroupChatPage> {
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_disposed || !_scrollController.hasClients) return;
-        final addedExtent = _scrollController.position.maxScrollExtent - oldMaxExtent;
+        final addedExtent =
+            _scrollController.position.maxScrollExtent - oldMaxExtent;
         if (addedExtent > 0) {
           _scrollController.jumpTo(
             (oldPixels + addedExtent)
@@ -514,7 +642,8 @@ class _GroupChatPageState extends State<GroupChatPage> {
           table: 'chat_group_messages',
           callback: (payload) {
             if (payload.newRecord['group_id'] == widget.group.id) {
-              final shouldScroll = !_scrollController.hasClients ||
+              final shouldScroll =
+                  !_scrollController.hasClients ||
                   (_scrollController.position.maxScrollExtent -
                           _scrollController.position.pixels <
                       120);
@@ -548,15 +677,25 @@ class _GroupChatPageState extends State<GroupChatPage> {
     if (_sending) return;
     try {
       final file = type == 'image'
-          ? await _picker.pickImage(source: ImageSource.gallery, imageQuality: 82, maxWidth: 1920, maxHeight: 1920)
-          : await _picker.pickVideo(source: ImageSource.gallery, maxDuration: const Duration(minutes: 5));
+          ? await _picker.pickImage(
+              source: ImageSource.gallery,
+              imageQuality: 82,
+              maxWidth: 1920,
+              maxHeight: 1920,
+            )
+          : await _picker.pickVideo(
+              source: ImageSource.gallery,
+              maxDuration: const Duration(minutes: 5),
+            );
       if (file == null || !mounted) return;
       setState(() => _sending = true);
       await _repository.sendMedia(widget.group.id, file, type);
       await _loadMessages(scroll: true);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Media could not be sent: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Media could not be sent: $error')),
+      );
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -577,7 +716,9 @@ class _GroupChatPageState extends State<GroupChatPage> {
   Future<void> _manageMembers() async {
     final added = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => CreateGroupPage(existingGroupId: widget.group.id)),
+      MaterialPageRoute(
+        builder: (_) => CreateGroupPage(existingGroupId: widget.group.id),
+      ),
     );
     if (added == true && mounted) {
       try {
@@ -588,7 +729,8 @@ class _GroupChatPageState extends State<GroupChatPage> {
         }
       } catch (_) {}
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Members added.')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Members added.')));
       }
     }
   }
@@ -598,11 +740,23 @@ class _GroupChatPageState extends State<GroupChatPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.surface,
-        title: const Text('Leave group?', style: TextStyle(color: AppColors.ivory)),
-        content: const Text('You will no longer receive messages from this group.', style: TextStyle(color: AppColors.muted)),
+        title: const Text(
+          'Leave group?',
+          style: TextStyle(color: AppColors.ivory),
+        ),
+        content: const Text(
+          'You will no longer receive messages from this group.',
+          style: TextStyle(color: AppColors.muted),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Leave')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Leave'),
+          ),
         ],
       ),
     );
@@ -611,7 +765,11 @@ class _GroupChatPageState extends State<GroupChatPage> {
       await _repository.leaveGroup(widget.group.id);
       if (mounted) Navigator.pop(context);
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not leave group: $error')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not leave group: $error')),
+        );
+      }
     }
   }
 
@@ -625,15 +783,29 @@ class _GroupChatPageState extends State<GroupChatPage> {
           return Container(
             width: 220,
             height: 124,
-            decoration: BoxDecoration(color: AppColors.surfaceLight, borderRadius: BorderRadius.circular(14)),
-            child: const Center(child: Icon(Icons.broken_image_outlined, color: AppColors.muted)),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceLight,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Center(
+              child: Icon(Icons.broken_image_outlined, color: AppColors.muted),
+            ),
           );
         }
         if (!snapshot.hasData) {
           return Container(
-            width: 220, height: 165,
-            decoration: BoxDecoration(color: AppColors.surfaceLight, borderRadius: BorderRadius.circular(14)),
-            child: const Center(child: CircularProgressIndicator(color: AppColors.mint, strokeWidth: 2)),
+            width: 220,
+            height: 165,
+            decoration: BoxDecoration(
+              color: AppColors.surfaceLight,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Center(
+              child: CircularProgressIndicator(
+                color: AppColors.mint,
+                strokeWidth: 2,
+              ),
+            ),
           );
         }
         if (message.messageType == 'video') {
@@ -648,8 +820,14 @@ class _GroupChatPageState extends State<GroupChatPage> {
             fit: BoxFit.cover,
             cacheWidth: 660,
             errorBuilder: (context, error, stackTrace) => const SizedBox(
-              width: 220, height: 120,
-              child: Center(child: Icon(Icons.broken_image_outlined, color: AppColors.muted)),
+              width: 220,
+              height: 120,
+              child: Center(
+                child: Icon(
+                  Icons.broken_image_outlined,
+                  color: AppColors.muted,
+                ),
+              ),
             ),
           ),
         );
@@ -676,16 +854,32 @@ class _GroupChatPageState extends State<GroupChatPage> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(widget.group.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            Text('$_memberCount members',
-              style: const TextStyle(fontSize: 11, color: AppColors.muted, fontWeight: FontWeight.normal)),
+            Text(
+              widget.group.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            Text(
+              '$_memberCount members',
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.muted,
+                fontWeight: FontWeight.normal,
+              ),
+            ),
           ],
         ),
         actions: [
           if (widget.group.myRole == 'owner')
-            IconButton(tooltip: 'Add members', onPressed: _manageMembers,
-              icon: const Icon(Icons.person_add_alt_1_rounded, color: AppColors.mint)),
+            IconButton(
+              tooltip: 'Add members',
+              onPressed: _manageMembers,
+              icon: const Icon(
+                Icons.person_add_alt_1_rounded,
+                color: AppColors.mint,
+              ),
+            ),
           PopupMenuButton<String>(
             onSelected: (value) {
               if (value == 'leave') _leaveGroup();
@@ -702,38 +896,52 @@ class _GroupChatPageState extends State<GroupChatPage> {
         children: [
           Expanded(
             child: _loading
-              ? const Center(child: CircularProgressIndicator(color: AppColors.mint))
-              : _error != null && _messages.isEmpty
-                ? _GroupEmptyState(icon: Icons.wifi_off_rounded, title: 'Could not load messages', subtitle: _error!,
-                    action: TextButton(onPressed: _loadMessages, child: const Text('Retry')))
+                ? const Center(
+                    child: CircularProgressIndicator(color: AppColors.mint),
+                  )
+                : _error != null && _messages.isEmpty
+                ? _GroupEmptyState(
+                    icon: Icons.wifi_off_rounded,
+                    title: 'Could not load messages',
+                    subtitle: _error!,
+                    action: TextButton(
+                      onPressed: _loadMessages,
+                      child: const Text('Retry'),
+                    ),
+                  )
                 : _messages.isEmpty
-                  ? const _GroupEmptyState(icon: Icons.forum_outlined, title: 'Start the conversation', subtitle: 'Send the first message to your group.')
-                  : Stack(
-                      children: [
-                        ListView.builder(
-                          controller: _scrollController,
-                          padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
-                          itemCount: _messages.length,
-                          itemBuilder: (context, index) => _messageBubble(_messages[index]),
-                        ),
-                        if (_loadingOlder)
-                          const Positioned(
-                            top: 8,
-                            left: 0,
-                            right: 0,
-                            child: Center(
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AppColors.mint,
-                                ),
+                ? const _GroupEmptyState(
+                    icon: Icons.forum_outlined,
+                    title: 'Start the conversation',
+                    subtitle: 'Send the first message to your group.',
+                  )
+                : Stack(
+                    children: [
+                      ListView.builder(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
+                        itemCount: _messages.length,
+                        itemBuilder: (context, index) =>
+                            _messageBubble(_messages[index]),
+                      ),
+                      if (_loadingOlder)
+                        const Positioned(
+                          top: 8,
+                          left: 0,
+                          right: 0,
+                          child: Center(
+                            child: SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.mint,
                               ),
                             ),
                           ),
-                      ],
-                    ),
+                        ),
+                    ],
+                  ),
           ),
           SafeArea(
             top: false,
@@ -747,7 +955,10 @@ class _GroupChatPageState extends State<GroupChatPage> {
                 children: [
                   PopupMenuButton<String>(
                     enabled: !_sending,
-                    icon: const Icon(Icons.add_circle_outline_rounded, color: AppColors.mint),
+                    icon: const Icon(
+                      Icons.add_circle_outline_rounded,
+                      color: AppColors.mint,
+                    ),
                     onSelected: _sendMedia,
                     itemBuilder: (_) => const [
                       PopupMenuItem(value: 'image', child: Text('Photo')),
@@ -760,24 +971,45 @@ class _GroupChatPageState extends State<GroupChatPage> {
                       minLines: 1,
                       maxLines: 5,
                       maxLength: 10000,
-                      buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
+                      buildCounter: (
+                        _, {
+                        required currentLength,
+                        required isFocused,
+                        maxLength,
+                      }) => null,
                       textCapitalization: TextCapitalization.sentences,
                       onSubmitted: (_) => _sendText(),
                       decoration: InputDecoration(
                         hintText: 'Message ${widget.group.name}…',
                         isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 15,
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide.none,
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   IconButton.filled(
                     onPressed: _sending ? null : _sendText,
-                    style: IconButton.styleFrom(backgroundColor: AppColors.mint, foregroundColor: AppColors.background),
+                    style: IconButton.styleFrom(
+                      backgroundColor: AppColors.mint,
+                      foregroundColor: AppColors.background,
+                    ),
                     icon: _sending
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.background))
-                      : const Icon(Icons.send_rounded),
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.background,
+                            ),
+                          )
+                        : const Icon(Icons.send_rounded),
                   ),
                 ],
               ),
@@ -797,14 +1029,20 @@ class _GroupChatPageState extends State<GroupChatPage> {
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: mine ? AppColors.mint.withValues(alpha: .16) : AppColors.surface,
+          color: mine
+              ? AppColors.mint.withValues(alpha: .16)
+              : AppColors.surface,
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(16),
             topRight: const Radius.circular(16),
             bottomLeft: Radius.circular(mine ? 16 : 4),
             bottomRight: Radius.circular(mine ? 4 : 16),
           ),
-          border: Border.all(color: mine ? AppColors.mint.withValues(alpha: .2) : AppColors.borderSoft),
+          border: Border.all(
+            color: mine
+                ? AppColors.mint.withValues(alpha: .2)
+                : AppColors.borderSoft,
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -812,10 +1050,24 @@ class _GroupChatPageState extends State<GroupChatPage> {
             if (!mine)
               Padding(
                 padding: const EdgeInsets.only(bottom: 5),
-                child: Text(message.senderName, style: const TextStyle(color: AppColors.mint, fontSize: 11, fontWeight: FontWeight.w700)),
+                child: Text(
+                  message.senderName,
+                  style: const TextStyle(
+                    color: AppColors.mint,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
             if (message.messageType == 'text')
-              Text(message.content, style: const TextStyle(color: AppColors.ivory, fontSize: 14, height: 1.35))
+              Text(
+                message.content,
+                style: const TextStyle(
+                  color: AppColors.ivory,
+                  fontSize: 14,
+                  height: 1.35,
+                ),
+              )
             else
               _messageMedia(message),
             const SizedBox(height: 4),
@@ -823,7 +1075,10 @@ class _GroupChatPageState extends State<GroupChatPage> {
               alignment: Alignment.bottomRight,
               child: Text(
                 TimeOfDay.fromDateTime(message.createdAt).format(context),
-                style: const TextStyle(color: AppColors.textSecondary, fontSize: 9),
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 9,
+                ),
               ),
             ),
           ],
@@ -847,7 +1102,14 @@ class _GroupChatPageState extends State<GroupChatPage> {
               children: [
                 const Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text('GROUP MEMBERS', style: TextStyle(color: AppColors.ivory, fontWeight: FontWeight.w800, letterSpacing: 1)),
+                  child: Text(
+                    'GROUP MEMBERS',
+                    style: TextStyle(
+                      color: AppColors.ivory,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1,
+                    ),
+                  ),
                 ),
                 Expanded(
                   child: ListView.builder(
@@ -856,8 +1118,14 @@ class _GroupChatPageState extends State<GroupChatPage> {
                       final member = members[index];
                       return ListTile(
                         leading: _PersonAvatar(person: member, size: 22),
-                        title: Text(member.name, style: const TextStyle(color: AppColors.ivory)),
-                        subtitle: Text('@${member.username}', style: const TextStyle(color: AppColors.muted)),
+                        title: Text(
+                          member.name,
+                          style: const TextStyle(color: AppColors.ivory),
+                        ),
+                        subtitle: Text(
+                          '@${member.username}',
+                          style: const TextStyle(color: AppColors.muted),
+                        ),
                       );
                     },
                   ),
@@ -868,7 +1136,11 @@ class _GroupChatPageState extends State<GroupChatPage> {
         ),
       );
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not load members: $error')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load members: $error')),
+        );
+      }
     }
   }
 }
@@ -886,9 +1158,15 @@ class _PersonAvatar extends StatelessWidget {
       backgroundColor: AppColors.surfaceLight,
       backgroundImage: url != null && url.isNotEmpty ? NetworkImage(url) : null,
       child: url == null || url.isEmpty
-        ? Text(person.name.isNotEmpty ? person.name[0].toUpperCase() : '?',
-            style: TextStyle(color: AppColors.mint, fontSize: size * .8, fontWeight: FontWeight.bold))
-        : null,
+          ? Text(
+              person.name.isNotEmpty ? person.name[0].toUpperCase() : '?',
+              style: TextStyle(
+                color: AppColors.mint,
+                fontSize: size * .8,
+                fontWeight: FontWeight.bold,
+              ),
+            )
+          : null,
     );
   }
 }
@@ -917,15 +1195,32 @@ class _GroupEmptyState extends StatelessWidget {
             Container(
               width: 68,
               height: 68,
-              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(22)),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(22),
+              ),
               child: Icon(icon, color: AppColors.mint, size: 30),
             ),
             const SizedBox(height: 16),
-            Text(title, textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.ivory, fontSize: 16, fontWeight: FontWeight.w700)),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.ivory,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             const SizedBox(height: 7),
-            Text(subtitle, textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.muted, fontSize: 12, height: 1.4)),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.muted,
+                fontSize: 12,
+                height: 1.4,
+              ),
+            ),
             ?action,
           ],
         ),
@@ -933,7 +1228,6 @@ class _GroupEmptyState extends StatelessWidget {
     );
   }
 }
-
 
 class _GroupVideoPlayer extends StatefulWidget {
   final String url;
@@ -951,11 +1245,13 @@ class _GroupVideoPlayerState extends State<_GroupVideoPlayer> {
   void initState() {
     super.initState();
     _controller = VideoPlayerController.networkUrl(Uri.parse(widget.url))
-      ..initialize().then((_) {
-        if (mounted) setState(() {});
-      }).catchError((_) {
-        if (mounted) setState(() => _failed = true);
-      });
+      ..initialize()
+          .then((_) {
+            if (mounted) setState(() {});
+          })
+          .catchError((_) {
+            if (mounted) setState(() => _failed = true);
+          });
   }
 
   @override
@@ -988,7 +1284,10 @@ class _GroupVideoPlayerState extends State<_GroupVideoPlayer> {
           borderRadius: BorderRadius.circular(14),
         ),
         child: const Center(
-          child: CircularProgressIndicator(color: AppColors.mint, strokeWidth: 2),
+          child: CircularProgressIndicator(
+            color: AppColors.mint,
+            strokeWidth: 2,
+          ),
         ),
       );
     }

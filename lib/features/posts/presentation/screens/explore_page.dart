@@ -39,11 +39,13 @@ class _ExplorePageState extends State<ExplorePage> {
   List<Post> get _filteredPosts {
     final query = _query.toLowerCase();
     if (query.isEmpty) return widget.postController.posts;
-    return widget.postController.posts.where((post) {
-      return post.caption.toLowerCase().contains(query) ||
-          post.username.toLowerCase().contains(query) ||
-          post.fullName.toLowerCase().contains(query);
-    }).toList(growable: false);
+    return widget.postController.posts
+        .where((post) {
+          return post.caption.toLowerCase().contains(query) ||
+              post.username.toLowerCase().contains(query) ||
+              post.fullName.toLowerCase().contains(query);
+        })
+        .toList(growable: false);
   }
 
   @override
@@ -166,7 +168,10 @@ class _ExplorePageState extends State<ExplorePage> {
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 hintText: 'Search people or posts',
-                prefixIcon: const Icon(Icons.search_rounded, color: AppColors.mint),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  color: AppColors.mint,
+                ),
                 suffixIcon: _query.isEmpty
                     ? null
                     : IconButton(
@@ -207,7 +212,9 @@ class _ExplorePageState extends State<ExplorePage> {
     final selected = _activeTab == label;
     return Expanded(
       child: Material(
-        color: selected ? AppColors.mint.withValues(alpha: .14) : AppColors.surface,
+        color: selected
+            ? AppColors.mint.withValues(alpha: .14)
+            : AppColors.surface,
         borderRadius: BorderRadius.circular(13),
         child: InkWell(
           borderRadius: BorderRadius.circular(13),
@@ -217,13 +224,20 @@ class _ExplorePageState extends State<ExplorePage> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 17, color: selected ? AppColors.mint : AppColors.muted),
-                const SizedBox(width: 7),
-                Text(label, style: TextStyle(
+                Icon(
+                  icon,
+                  size: 17,
                   color: selected ? AppColors.mint : AppColors.muted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                )),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: selected ? AppColors.mint : AppColors.muted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ],
             ),
           ),
@@ -235,7 +249,9 @@ class _ExplorePageState extends State<ExplorePage> {
   Widget _buildPosts() {
     final posts = _filteredPosts;
     if (widget.postController.isLoading && posts.isEmpty) {
-      return const Center(child: CircularProgressIndicator(color: AppColors.mint));
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.mint),
+      );
     }
     if (posts.isEmpty) {
       return _empty(
@@ -279,7 +295,11 @@ class _ExplorePageState extends State<ExplorePage> {
                     alignment: Alignment.topRight,
                     child: Padding(
                       padding: EdgeInsets.all(7),
-                      child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 22),
+                      child: Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
                     ),
                   ),
                 Positioned(
@@ -299,7 +319,11 @@ class _ExplorePageState extends State<ExplorePage> {
                       post.caption.isEmpty ? '@${post.username}' : post.caption,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -320,13 +344,23 @@ class _ExplorePageState extends State<ExplorePage> {
       );
     }
     if (_searchingPeople) {
-      return const Center(child: CircularProgressIndicator(color: AppColors.mint));
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.mint),
+      );
     }
     if (_searchError != null) {
-      return _empty(icon: Icons.wifi_off_rounded, title: 'Search failed', subtitle: 'Please try again.');
+      return _empty(
+        icon: Icons.wifi_off_rounded,
+        title: 'Search failed',
+        subtitle: 'Please try again.',
+      );
     }
     if (_people.isEmpty) {
-      return _empty(icon: Icons.person_off_outlined, title: 'No people found', subtitle: 'Try another name or username.');
+      return _empty(
+        icon: Icons.person_off_outlined,
+        title: 'No people found',
+        subtitle: 'Try another name or username.',
+      );
     }
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 20),
@@ -341,17 +375,36 @@ class _ExplorePageState extends State<ExplorePage> {
             onTap: () => _openPerson(person),
             leading: CircleAvatar(
               backgroundColor: AppColors.surfaceLight,
-              backgroundImage: person.avatarUrl != null && person.avatarUrl!.isNotEmpty
+              backgroundImage:
+                  person.avatarUrl != null && person.avatarUrl!.isNotEmpty
                   ? NetworkImage(person.avatarUrl!)
                   : null,
               child: person.avatarUrl == null || person.avatarUrl!.isEmpty
-                  ? Text(person.name.isEmpty ? '?' : person.name[0].toUpperCase(),
-                      style: const TextStyle(color: AppColors.mint, fontWeight: FontWeight.bold))
+                  ? Text(
+                      person.name.isEmpty ? '?' : person.name[0].toUpperCase(),
+                      style: const TextStyle(
+                        color: AppColors.mint,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    )
                   : null,
             ),
-            title: Text(person.name, style: const TextStyle(color: AppColors.ivory, fontWeight: FontWeight.w700)),
-            subtitle: Text('@${person.username}', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
-            trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.mint),
+            title: Text(
+              person.name,
+              style: const TextStyle(
+                color: AppColors.ivory,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            subtitle: Text(
+              '@${person.username}',
+              style: const TextStyle(color: AppColors.muted, fontSize: 12),
+            ),
+            trailing: const Icon(
+              Icons.arrow_forward_ios_rounded,
+              size: 14,
+              color: AppColors.mint,
+            ),
           ),
         );
       },
@@ -361,7 +414,9 @@ class _ExplorePageState extends State<ExplorePage> {
   Widget _postFallback() {
     return Container(
       color: AppColors.surfaceLight,
-      child: const Center(child: Icon(Icons.image_outlined, color: AppColors.mint, size: 30)),
+      child: const Center(
+        child: Icon(Icons.image_outlined, color: AppColors.mint, size: 30),
+      ),
     );
   }
 
@@ -378,10 +433,24 @@ class _ExplorePageState extends State<ExplorePage> {
           children: [
             Icon(icon, color: AppColors.mint, size: 42),
             const SizedBox(height: 13),
-            Text(title, style: const TextStyle(color: AppColors.ivory, fontSize: 16, fontWeight: FontWeight.w700)),
+            Text(
+              title,
+              style: const TextStyle(
+                color: AppColors.ivory,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             const SizedBox(height: 7),
-            Text(subtitle, textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.muted, fontSize: 12, height: 1.4)),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.muted,
+                fontSize: 12,
+                height: 1.4,
+              ),
+            ),
           ],
         ),
       ),

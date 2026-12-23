@@ -31,31 +31,34 @@ class ChatRepository {
 
   Future<List<ChatContact>> getContacts() async {
     final rows = await client.rpc('get_direct_chat_inbox');
-    return (rows as List).map<ChatContact>((raw) {
-      final row = Map<String, dynamic>.from(raw);
-      final fullName = (row['full_name'] as String?)?.trim() ?? '';
-      final username = row['username'] as String? ?? '';
-      final type = row['last_message_type'] as String? ?? 'text';
-      final lastMessage = type == 'image'
-          ? '📷 Photo'
-          : type == 'video'
+    return (rows as List)
+        .map<ChatContact>((raw) {
+          final row = Map<String, dynamic>.from(raw);
+          final fullName = (row['full_name'] as String?)?.trim() ?? '';
+          final username = row['username'] as String? ?? '';
+          final type = row['last_message_type'] as String? ?? 'text';
+          final lastMessage = type == 'image'
+              ? '📷 Photo'
+              : type == 'video'
               ? '🎥 Video'
               : row['last_message'] as String? ?? '';
 
-      return ChatContact(
-        id: row['peer_id'] as String,
-        conversationId: row['conversation_id'] as String,
-        name: fullName.isNotEmpty
-            ? fullName
-            : username.isNotEmpty
+          return ChatContact(
+            id: row['peer_id'] as String,
+            conversationId: row['conversation_id'] as String,
+            name: fullName.isNotEmpty
+                ? fullName
+                : username.isNotEmpty
                 ? username
                 : 'HolagramX User',
-        username: username,
-        avatarUrl: row['avatar_url'] as String?,
-        lastMessage: lastMessage,
-        lastMessageAt: DateTime.parse(row['last_message_at'] as String).toLocal(),
-      );
-    }).toList(growable: false);
+            username: username,
+            avatarUrl: row['avatar_url'] as String?,
+            lastMessage: lastMessage,
+            lastMessageAt: DateTime.parse(row['last_message_at'] as String)
+                .toLocal(),
+          );
+        })
+        .toList(growable: false);
   }
 
   Future<List<ChatContact>> searchUsers(String query) async {
