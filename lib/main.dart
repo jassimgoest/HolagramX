@@ -8,6 +8,7 @@ import 'core/routing/main_navigation.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/screens/login_page.dart';
 import 'features/auth/presentation/screens/password_recovery_page.dart';
+import 'shared/widgets/app_update_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -73,28 +74,30 @@ class _HolagramXState extends State<HolagramX> {
       debugShowCheckedModeBanner: false,
       title: 'HolagramX',
       theme: AppTheme.darkTheme,
-      home: StreamBuilder<AuthState>(
-        stream: Supabase.instance.client.auth.onAuthStateChange,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const LoginPage();
-          }
+      home: AppUpdateGate(
+        child: StreamBuilder<AuthState>(
+          stream: Supabase.instance.client.auth.onAuthStateChange,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return const LoginPage();
+            }
 
-          if (_isPasswordRecovery) {
-            return const PasswordRecoveryPage();
-          }
+            if (_isPasswordRecovery) {
+              return const PasswordRecoveryPage();
+            }
 
-          final session = Supabase.instance.client.auth.currentSession;
+            final session = Supabase.instance.client.auth.currentSession;
 
-          if (session == null) {
-            return const LoginPage();
-          }
+            if (session == null) {
+              return const LoginPage();
+            }
 
-          return MainNavigation(
-            key: ValueKey(session.user.id),
-            database: widget.database,
-          );
-        },
+            return MainNavigation(
+              key: ValueKey(session.user.id),
+              database: widget.database,
+            );
+          },
+        ),
       ),
     );
   }
