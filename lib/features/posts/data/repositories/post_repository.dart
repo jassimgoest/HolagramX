@@ -127,28 +127,72 @@ class PostRepository {
     }
   }
 
-  Future<void> toggleFollow(
-    String targetUserId,
-    bool currentlyFollowing,
-  ) async {
-    final userId = currentUserId;
-
-    if (targetUserId == userId) {
+  Future<String> requestFollow(String targetUserId) async {
+    if (targetUserId == currentUserId) {
       throw Exception('You cannot follow yourself.');
     }
 
+    final result = await client.rpc(
+      'request_follow',
+      params: {'p_target_user_id': targetUserId},
+    );
+    return result.toString();
+  }
+
+  Future<void> unfollow(String targetUserId) async {
+    await client.rpc(
+      'unfollow_user',
+      params: {'p_target_user_id': targetUserId},
+    );
+  }
+
+  Future<void> cancelFollowRequest(String targetUserId) async {
+    await client
+        .from('follow_requests')
+        .delete()
+        .eq('requester_id', currentUserId)
+        .eq('target_user_id', targetUserId)
+        .eq('status', 'pending');
+  }
+
+  // Kept for feed callers; private accounts are routed through the request RPC.
+  Future<String> toggleFollow(String targetUserId, bool currentlyFollowing) async {
     if (currentlyFollowing) {
-      await client
-          .from('follows')
-          .delete()
-          .eq('follower_id', userId)
-          .eq('following_id', targetUserId);
-    } else {
-      await client.from('follows').insert({
-        'follower_id': userId,
-        'following_id': targetUserId,
-      });
+      await unfollow(targetUserId);
+      return 'unfollowed';
     }
+    return requestFollow(targetUserId);
+  }
+
+  Future<bool> hasPendingFollowRequest(String targetUserId) async {
+    final row = await client
+        .from('follow_requests')
+        .select('id')
+        .eq('requester_id', currentUserId)
+        .eq('target_user_id', targetUserId)
+        .eq('status', 'pending')
+        .maybeSingle();
+    return row != null;
+  }
+
+  Future<List<Map<String, dynamic>>> getIncomingFollowRequests() async {
+    final rows = await client
+        .from('follow_requests')
+        .select('id, requester_id, target_user_id, created_at, requester:profiles!follow_requests_requester_id_fkey(id, full_name, username, avatar_url)')
+        .eq('target_user_id', currentUserId)
+        .eq('status', 'pending')
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<void> respondToFollowRequest({
+    required String requestId,
+    required bool accept,
+  }) async {
+    await client.rpc(
+      'respond_follow_request',
+      params: {'p_request_id': requestId, 'p_accept': accept},
+    );
   }
 
   Future<void> deletePost(String postId) async {

@@ -44,6 +44,7 @@ class _ProfilePageState extends State<ProfilePage>
   bool isLoading = true;
   bool isRefreshing = false;
   bool isUploadingAvatar = false;
+  bool isPrivateAccount = false;
 
   List<Map<String, dynamic>> posts = [];
   int followersCount = 0;
@@ -88,7 +89,7 @@ class _ProfilePageState extends State<ProfilePage>
       // Supabase is the main source for online profile information.
       final onlineProfile = await _supabase
           .from('profiles')
-          .select('full_name, username, bio, avatar_url')
+          .select('full_name, username, bio, avatar_url, is_private')
           .eq('id', userId!)
           .maybeSingle();
 
@@ -96,6 +97,7 @@ class _ProfilePageState extends State<ProfilePage>
         name = (onlineProfile['full_name'] ?? name).toString();
         username = (onlineProfile['username'] ?? username).toString();
         bio = (onlineProfile['bio'] ?? bio).toString();
+        isPrivateAccount = onlineProfile['is_private'] as bool? ?? false;
 
         final onlineAvatar = onlineProfile['avatar_url']?.toString();
 
@@ -152,7 +154,7 @@ class _ProfilePageState extends State<ProfilePage>
     try {
       final onlineProfile = await _supabase
           .from('profiles')
-          .select('full_name, username, bio, avatar_url')
+          .select('full_name, username, bio, avatar_url, is_private')
           .eq('id', userId!)
           .maybeSingle();
 
@@ -160,6 +162,7 @@ class _ProfilePageState extends State<ProfilePage>
         name = (onlineProfile['full_name'] ?? name).toString();
         username = (onlineProfile['username'] ?? username).toString();
         bio = (onlineProfile['bio'] ?? bio).toString();
+        isPrivateAccount = onlineProfile['is_private'] as bool? ?? false;
 
         final url = onlineProfile['avatar_url']?.toString();
         avatarUrl = (url != null && url.isNotEmpty) ? url : null;
@@ -779,11 +782,12 @@ class _ProfilePageState extends State<ProfilePage>
                 : const Icon(Icons.refresh),
           ),
           IconButton(
-            onPressed: () {
-              Navigator.push(
+            onPressed: () async {
+              await Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const SettingsPage()),
               );
+              if (mounted) await refreshProfile();
             },
             icon: const Icon(Icons.settings_outlined),
           ),
@@ -823,6 +827,21 @@ class _ProfilePageState extends State<ProfilePage>
                     ),
                   ),
                 ),
+                if (isPrivateAccount)
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: EdgeInsets.only(top: 5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.lock_outline, size: 13, color: AppColors.mint),
+                          SizedBox(width: 5),
+                          Text('Private account', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 6),
                 Align(
                   alignment: Alignment.centerLeft,

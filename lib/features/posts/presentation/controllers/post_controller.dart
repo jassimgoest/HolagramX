@@ -173,48 +173,35 @@ class PostController extends ChangeNotifier {
     if (_followingUserIds.contains(post.userId)) return;
 
     final affectedIndexes = <int>[];
-
     for (var i = 0; i < posts.length; i++) {
-      if (posts[i].userId == post.userId) {
-        affectedIndexes.add(i);
-      }
+      if (posts[i].userId == post.userId) affectedIndexes.add(i);
     }
-
     if (affectedIndexes.isEmpty) return;
 
-    final wasFollowing = posts[affectedIndexes.first].isFollowing;
-
     _followingUserIds.add(post.userId);
-
-    for (final index in affectedIndexes) {
-      final item = posts[index];
-
-      posts[index] = _copyPost(
-        item,
-        isFollowing: !wasFollowing,
-        followersCount: wasFollowing
-            ? (item.followersCount > 0 ? item.followersCount - 1 : 0)
-            : item.followersCount + 1,
-      );
-    }
-
-    if (!_disposed) notifyListeners();
-
     try {
-      await repository.toggleFollow(post.userId, wasFollowing);
-    } catch (e) {
+      final result = post.isFollowRequested
+          ? 'cancelled'
+          : await repository.toggleFollow(post.userId, post.isFollowing);
+      if (post.isFollowRequested) {
+        await repository.cancelFollowRequest(post.userId);
+      }
       for (final index in affectedIndexes) {
         final item = posts[index];
-
+        final nowFollowing = result == 'following';
         posts[index] = _copyPost(
           item,
-          isFollowing: wasFollowing,
-          followersCount: wasFollowing
+          isFollowing: nowFollowing,
+          isFollowRequested: result == 'requested',
+          followersCount: result == 'following'
               ? item.followersCount + 1
-              : (item.followersCount > 0 ? item.followersCount - 1 : 0),
+              : result == 'unfollowed'
+                  ? (item.followersCount > 0 ? item.followersCount - 1 : 0)
+                  : item.followersCount,
         );
       }
-
+      if (!_disposed) notifyListeners();
+    } catch (e) {
       errorMessage = e.toString();
       if (!_disposed) notifyListeners();
       rethrow;
@@ -239,6 +226,7 @@ class PostController extends ChangeNotifier {
     bool? isLiked,
     int? likesCount,
     bool? isFollowing,
+    bool? isFollowRequested,
     int? followersCount,
   }) {
     return Post(
@@ -256,6 +244,7 @@ class PostController extends ChangeNotifier {
       avatarUrl: post.avatarUrl,
       isLiked: isLiked ?? post.isLiked,
       isFollowing: isFollowing ?? post.isFollowing,
+      isFollowRequested: isFollowRequested ?? post.isFollowRequested,
     );
   }
 }
