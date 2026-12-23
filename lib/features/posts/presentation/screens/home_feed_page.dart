@@ -420,6 +420,7 @@ class _PostCard extends StatelessWidget {
               width: double.infinity,
               height: 350,
               fit: BoxFit.cover,
+              filterQuality: FilterQuality.medium,
               // Decode at screen size instead of full camera resolution.
               cacheWidth:
                   (MediaQuery.sizeOf(context).width *

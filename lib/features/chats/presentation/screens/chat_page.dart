@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/utils/image_sizing.dart';
 import '../../domain/entities/chat_contact.dart';
 import '../../domain/entities/chat_message.dart';
 import '../controllers/chat_controller.dart';
@@ -173,9 +174,9 @@ class _ChatPageState extends State<ChatPage> {
       if (selectedType == 'image') {
         file = await imagePicker.pickImage(
           source: ImageSource.gallery,
-          imageQuality: 82,
-          maxWidth: 1920,
-          maxHeight: 1920,
+          imageQuality: 90,
+          maxWidth: 2048,
+          maxHeight: 2048,
         );
       } else {
         file = await imagePicker.pickVideo(
@@ -315,10 +316,11 @@ class _ChatPageState extends State<ChatPage> {
                         width: imageWidth,
                         height: imageHeight,
                         fit: BoxFit.cover,
-                        cacheWidth: 744,
-                        cacheHeight: 558,
+                        // Width only: setting cacheHeight too would squash
+                        // every photo to the same 4:3 shape.
+                        cacheWidth: imageCacheWidth(context, imageWidth),
                         gaplessPlayback: true,
-                        filterQuality: FilterQuality.low,
+                        filterQuality: FilterQuality.medium,
                         frameBuilder:
                             (context, child, frame, wasSynchronouslyLoaded) {
                               if (wasSynchronouslyLoaded || frame != null) {
@@ -602,7 +604,9 @@ class _ChatPageState extends State<ChatPage> {
         child: Container(
           margin: const EdgeInsets.only(bottom: 10),
           padding: EdgeInsets.all(isMedia ? 6 : 11),
-          constraints: const BoxConstraints(maxWidth: 300),
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+          ),
           decoration: BoxDecoration(
             color: message.isMe ? AppColors.mint : AppColors.surfaceElevated,
             borderRadius: BorderRadius.only(
@@ -614,13 +618,6 @@ class _ChatPageState extends State<ChatPage> {
             border: message.isMe
                 ? null
                 : Border.all(color: AppColors.borderSoft, width: .7),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: .08),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -738,6 +735,8 @@ class _ChatPageState extends State<ChatPage> {
 
                 return ListView.builder(
                   controller: scrollController,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.all(16),
                   itemCount: messages.length,
                   itemBuilder: (context, index) {
