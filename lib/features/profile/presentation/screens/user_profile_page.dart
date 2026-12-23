@@ -38,6 +38,12 @@ class _UserProfilePageState extends State<UserProfilePage> {
   bool isLoading = true;
   bool isFollowLoading = false;
   bool isMessageLoading = false;
+  bool isLoadingMorePosts = false;
+  bool hasMorePosts = true;
+
+  static const int _profilePageSize = 20;
+  final ScrollController _profileScrollController = ScrollController();
+  DateTime? _loadMoreRetryAfter;
 
   String? errorMessage;
 
@@ -48,7 +54,73 @@ class _UserProfilePageState extends State<UserProfilePage> {
   @override
   void initState() {
     super.initState();
+    _profileScrollController.addListener(_handleProfileScroll);
     loadProfile();
+  }
+
+  @override
+  void dispose() {
+    _profileScrollController.removeListener(_handleProfileScroll);
+    _profileScrollController.dispose();
+    super.dispose();
+  }
+
+  void _handleProfileScroll() {
+    if (!_profileScrollController.hasClients ||
+        isLoadingMorePosts ||
+        !hasMorePosts ||
+        !canViewPosts) {
+      return;
+    }
+
+    // After a failed request wait a few seconds instead of retrying (and
+    // showing an error) on every scroll event.
+    final retryAfter = _loadMoreRetryAfter;
+    if (retryAfter != null && DateTime.now().isBefore(retryAfter)) return;
+
+    final position = _profileScrollController.position;
+    if (position.maxScrollExtent - position.pixels < 600) {
+      _loadMorePosts();
+    }
+  }
+
+  Future<void> _loadMorePosts() async {
+    if (isLoadingMorePosts || !hasMorePosts || posts.isEmpty || !canViewPosts) {
+      return;
+    }
+
+    setState(() => isLoadingMorePosts = true);
+    final cursor = posts.last;
+
+    try {
+      final nextPage = await postRepository.fetchPosts(
+        userId: widget.userId,
+        beforeCreatedAt: cursor.createdAt,
+        beforeId: cursor.id,
+        limit: _profilePageSize,
+      );
+
+      if (!mounted) return;
+
+      final knownIds = posts.map((post) => post.id).toSet();
+      final uniquePosts = nextPage
+          .where((post) => knownIds.add(post.id))
+          .toList(growable: false);
+
+      setState(() {
+        posts = [...posts, ...uniquePosts];
+        hasMorePosts = nextPage.length == _profilePageSize;
+      });
+      _loadMoreRetryAfter = null;
+    } catch (e) {
+      _loadMoreRetryAfter = DateTime.now().add(const Duration(seconds: 5));
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not load more posts: $e')));
+    } finally {
+      if (mounted) setState(() => isLoadingMorePosts = false);
+    }
   }
 
   Future<void> loadProfile() async {
@@ -58,6 +130,8 @@ class _UserProfilePageState extends State<UserProfilePage> {
     });
 
     try {
+      // Load public profile details and access state first. Do not request
+      // private media until the server confirms that this viewer may see it.
       final results = await Future.wait<dynamic>([
         client
             .from('profiles')
@@ -68,7 +142,6 @@ class _UserProfilePageState extends State<UserProfilePage> {
           'get_profile_stats',
           params: {'p_profile_id': widget.userId},
         ),
-        postRepository.fetchPosts(userId: widget.userId, limit: 1000),
         client.rpc(
           'can_view_profile_content',
           params: {'p_profile_id': widget.userId},
@@ -81,10 +154,17 @@ class _UserProfilePageState extends State<UserProfilePage> {
       final stats = statsRows.isEmpty
           ? <String, dynamic>{}
           : Map<String, dynamic>.from(statsRows.first as Map);
-      final userPosts = results[2] as List<Post>;
       final privateAccount = profileData['is_private'] as bool? ?? false;
-      final canViewPrivatePosts = results[3] as bool? ?? false;
-      final pendingRequest = results[4] as bool? ?? false;
+      final canViewPrivatePosts = results[2] as bool? ?? false;
+      final pendingRequest = results[3] as bool? ?? false;
+      final mayViewPosts = !privateAccount || canViewPrivatePosts;
+
+      final userPosts = mayViewPosts
+          ? await postRepository.fetchPosts(
+              userId: widget.userId,
+              limit: _profilePageSize,
+            )
+          : <Post>[];
 
       final followingState = stats['is_following'] as bool? ?? false;
       final nextFollowersCount =
@@ -99,6 +179,8 @@ class _UserProfilePageState extends State<UserProfilePage> {
         followersCount = nextFollowersCount;
         followingCount = nextFollowingCount;
         posts = userPosts;
+        hasMorePosts = userPosts.length == _profilePageSize;
+        isLoadingMorePosts = false;
         isFollowing = followingState;
         hasPendingRequest = pendingRequest;
         isPrivateAccount = privateAccount;
@@ -282,6 +364,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
       color: AppColors.mint,
       onRefresh: loadProfile,
       child: CustomScrollView(
+        controller: _profileScrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverToBoxAdapter(
@@ -386,8 +469,8 @@ class _UserProfilePageState extends State<UserProfilePage> {
                               isFollowing
                                   ? 'Following'
                                   : hasPendingRequest
-                                      ? 'Requested'
-                                      : 'Follow',
+                                  ? 'Requested'
+                                  : 'Follow',
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                               ),
@@ -476,6 +559,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                           ? Image.network(
                               post.mediaUrl,
                               fit: BoxFit.cover,
+                              cacheWidth: 360,
                               errorBuilder: (context, error, stackTrace) {
                                 return const Icon(
                                   Icons.broken_image_outlined,
@@ -500,6 +584,19 @@ class _UserProfilePageState extends State<UserProfilePage> {
                 ),
               ),
             ),
+          if (canViewPosts &&
+              posts.isNotEmpty &&
+              (hasMorePosts || isLoadingMorePosts))
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Center(
+                  child: isLoadingMorePosts
+                      ? const CircularProgressIndicator(color: AppColors.mint)
+                      : const SizedBox.shrink(),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -514,7 +611,11 @@ class _UserProfilePageState extends State<UserProfilePage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (post.mediaType == 'image' && post.mediaUrl.isNotEmpty)
-              Image.network(post.mediaUrl, fit: BoxFit.contain)
+              Image.network(
+                post.mediaUrl,
+                fit: BoxFit.contain,
+                cacheWidth: 1080,
+              )
             else
               const Padding(
                 padding: EdgeInsets.all(30),

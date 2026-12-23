@@ -34,6 +34,7 @@ class ChatController extends ChangeNotifier {
   final Map<String, bool> _hasMoreOlder = {};
 
   RealtimeChannel? _inboxChannel;
+  bool _inboxWasDisconnected = false;
   bool isLoading = false;
   bool _disposed = false;
   String? errorMessage;
@@ -219,7 +220,47 @@ class ChatController extends ChangeNotifier {
             _handleDeletedMessage(payload.oldRecord);
           },
         )
-        .subscribe();
+        .subscribe((status, error) {
+          if (_disposed) return;
+
+          if (status == RealtimeSubscribeStatus.subscribed) {
+            // Messages sent while the connection was down never arrive over
+            // Realtime, so fetch them once the channel is back.
+            if (_inboxWasDisconnected) {
+              _inboxWasDisconnected = false;
+              unawaited(_resyncAfterReconnect());
+            }
+          } else if (status == RealtimeSubscribeStatus.channelError ||
+              status == RealtimeSubscribeStatus.timedOut ||
+              status == RealtimeSubscribeStatus.closed) {
+            _inboxWasDisconnected = true;
+          }
+        });
+  }
+
+  Future<void> _resyncAfterReconnect() async {
+    try {
+      await refreshContacts();
+
+      for (final conversationId in _loadedConversations.toList()) {
+        if (_disposed) return;
+
+        final latest = await repository.getMessages(
+          conversationId,
+          limit: messagesPageSize,
+        );
+        if (_disposed) return;
+
+        var added = false;
+        for (final message in latest) {
+          added = _addMessageIfMissing(message) || added;
+        }
+
+        if (added) _notifyMessagesChanged(conversationId);
+      }
+    } catch (e) {
+      debugPrint('Chat resync after reconnect failed: $e');
+    }
   }
 
   Future<void> _handleInboxMessage(Map<String, dynamic> row) async {

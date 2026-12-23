@@ -14,6 +14,7 @@ class PostController extends ChangeNotifier {
   Post? _nextCursor;
   bool _hasMorePosts = true;
   bool _isLoadingMore = false;
+  DateTime? _loadMoreRetryAfter;
 
   bool get hasMorePosts => _hasMorePosts;
   bool get isLoadingMore => _isLoadingMore;
@@ -48,6 +49,7 @@ class PostController extends ChangeNotifier {
   Future<void> loadPosts() async {
     final generation = ++_feedGeneration;
     _isLoadingMore = false;
+    _loadMoreRetryAfter = null;
 
     // Keep existing posts visible during refresh.
     if (posts.isEmpty) {
@@ -80,6 +82,11 @@ class PostController extends ChangeNotifier {
   Future<void> loadMorePosts() async {
     if (_disposed || _isLoadingMore || !_hasMorePosts) return;
 
+    // After a failed request wait a few seconds, otherwise every scroll event
+    // near the bottom would immediately retry and flood a bad connection.
+    final retryAfter = _loadMoreRetryAfter;
+    if (retryAfter != null && DateTime.now().isBefore(retryAfter)) return;
+
     _isLoadingMore = true;
     final generation = _feedGeneration;
     if (!_disposed) notifyListeners();
@@ -105,8 +112,12 @@ class PostController extends ChangeNotifier {
       posts = [...posts, ...newPosts];
       _nextCursor = nextPage.isEmpty ? cursor : nextPage.last;
       _hasMorePosts = nextPage.length == pageSize;
+      _loadMoreRetryAfter = null;
     } catch (e) {
-      if (generation == _feedGeneration) errorMessage = e.toString();
+      if (generation == _feedGeneration) {
+        _loadMoreRetryAfter = DateTime.now().add(const Duration(seconds: 5));
+        debugPrint('Could not load more posts: $e');
+      }
     } finally {
       if (generation == _feedGeneration) {
         _isLoadingMore = false;
@@ -196,8 +207,8 @@ class PostController extends ChangeNotifier {
           followersCount: result == 'following'
               ? item.followersCount + 1
               : result == 'unfollowed'
-                  ? (item.followersCount > 0 ? item.followersCount - 1 : 0)
-                  : item.followersCount,
+              ? (item.followersCount > 0 ? item.followersCount - 1 : 0)
+              : item.followersCount,
         );
       }
       if (!_disposed) notifyListeners();
@@ -212,7 +223,12 @@ class PostController extends ChangeNotifier {
 
   Future<void> deletePost(String postId) async {
     await repository.deletePost(postId);
-    await loadPosts();
+
+    // Remove it locally instead of reloading the whole feed: no flicker and
+    // no lost scroll position.
+    posts = posts.where((post) => post.id != postId).toList();
+    if (pendingPostId == postId) pendingPostId = null;
+    if (!_disposed) notifyListeners();
   }
 
   @override

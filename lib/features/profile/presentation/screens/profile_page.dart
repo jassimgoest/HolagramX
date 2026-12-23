@@ -514,6 +514,7 @@ class _ProfilePageState extends State<ProfilePage>
                     mediaUrl,
                     width: double.infinity,
                     fit: BoxFit.contain,
+                    cacheWidth: 1080,
                     errorBuilder: (context, error, stackTrace) {
                       return brokenMedia();
                     },
@@ -703,6 +704,7 @@ class _ProfilePageState extends State<ProfilePage>
                 Image.network(
                   mediaUrl,
                   fit: BoxFit.cover,
+                  cacheWidth: 360,
                   errorBuilder: (context, error, stackTrace) {
                     return Container(
                       color: AppColors.surfaceLight,
@@ -835,9 +837,19 @@ class _ProfilePageState extends State<ProfilePage>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.lock_outline, size: 13, color: AppColors.mint),
+                          Icon(
+                            Icons.lock_outline,
+                            size: 13,
+                            color: AppColors.mint,
+                          ),
                           SizedBox(width: 5),
-                          Text('Private account', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                          Text(
+                            'Private account',
+                            style: TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 12,
+                            ),
+                          ),
                         ],
                       ),
                     ),

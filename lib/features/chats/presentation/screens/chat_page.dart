@@ -876,6 +876,8 @@ class _ChatVideoPlayerState extends State<_ChatVideoPlayer> {
 
       await controller.setLooping(false);
 
+      if (!mounted) return;
+
       setState(() {
         isInitializing = false;
       });
