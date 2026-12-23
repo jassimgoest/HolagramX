@@ -4,8 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../chats/presentation/controllers/chat_controller.dart';
 import '../../../chats/presentation/screens/chat_page.dart';
-import '../../../posts/data/repositories/post_repository.dart';
 import '../../../posts/domain/entities/post.dart';
+import '../../../posts/data/repositories/post_repository.dart';
 
 class UserProfilePage extends StatefulWidget {
   final String userId;
@@ -32,6 +32,8 @@ class _UserProfilePageState extends State<UserProfilePage> {
   int followingCount = 0;
 
   bool isFollowing = false;
+  bool isPrivateAccount = false;
+  bool canViewPosts = true;
   bool isLoading = true;
   bool isFollowLoading = false;
   bool isMessageLoading = false;
@@ -58,7 +60,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
       final results = await Future.wait<dynamic>([
         client
             .from('profiles')
-            .select('id, full_name, username, bio, avatar_url')
+            .select('id, full_name, username, bio, avatar_url, is_private')
             .eq('id', widget.userId)
             .single(),
         client.rpc(
@@ -66,6 +68,10 @@ class _UserProfilePageState extends State<UserProfilePage> {
           params: {'p_profile_id': widget.userId},
         ),
         postRepository.fetchPosts(userId: widget.userId, limit: 1000),
+        client.rpc(
+          'can_view_profile_content',
+          params: {'p_profile_id': widget.userId},
+        ),
       ]);
 
       final profileData = Map<String, dynamic>.from(results[0] as Map);
@@ -74,6 +80,8 @@ class _UserProfilePageState extends State<UserProfilePage> {
           ? <String, dynamic>{}
           : Map<String, dynamic>.from(statsRows.first as Map);
       final userPosts = results[2] as List<Post>;
+      final privateAccount = profileData['is_private'] as bool? ?? false;
+      final canViewPrivatePosts = results[3] as bool? ?? false;
 
       final followingState = stats['is_following'] as bool? ?? false;
       final nextFollowersCount =
@@ -89,6 +97,8 @@ class _UserProfilePageState extends State<UserProfilePage> {
         followingCount = nextFollowingCount;
         posts = userPosts;
         isFollowing = followingState;
+        isPrivateAccount = privateAccount;
+        canViewPosts = !privateAccount || canViewPrivatePosts;
         isLoading = false;
       });
     } catch (e) {
@@ -379,7 +389,41 @@ class _UserProfilePageState extends State<UserProfilePage> {
               ),
             ),
           ),
-          if (posts.isEmpty)
+          if (isPrivateAccount && !canViewPosts)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(28),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.lock_outline_rounded,
+                        color: AppColors.mint,
+                        size: 48,
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        'This account is private',
+                        style: TextStyle(
+                          color: AppColors.ivory,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Posts are visible only when both accounts follow each other.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else if (posts.isEmpty)
             const SliverFillRemaining(
               hasScrollBody: false,
               child: Center(

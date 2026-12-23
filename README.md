@@ -19,7 +19,7 @@ For release builds, provide the same values through your protected build pipelin
 
 ## Database migrations
 
-Review and apply the SQL files in `supabase/migrations/` to the matching Supabase project. Apply them in chronological order, including `20261223_feed_and_chat_pagination_indexes.sql` before `20261223_group_chat_and_security.sql`. The latest maintenance migration creates group-chat tables, mutual-follow validation RPCs, inbox/feed RPCs, RLS policies, a private group-media bucket, and supporting indexes. Verify all policies and functions in Supabase before distributing builds.
+Review and apply the SQL files in `supabase/migrations/` to the matching Supabase project. Apply them in chronological order, including `20261223_feed_and_chat_pagination_indexes.sql`, `20261223_group_chat_and_security.sql`, and `20261223_account_privacy_and_password_recovery.sql`. The account/privacy migration adds mutual-follow-only private posts, a private post-media bucket, and password-reset rate limiting. Verify all policies and functions in Supabase before distributing builds.
 
 ## Quality checks
 
@@ -36,4 +36,4 @@ Then build and test on physical Android devices with at least two separate accou
 
 ## Project notes
 
-See `docs/QUALITY_REVIEW.md` for changes in the current maintenance pass, known gaps, and validation status. See `docs/SUPABASE_MIGRATION_GUIDE.md` for the exact database migration order and two-account verification steps.
+See `docs/QUALITY_REVIEW.md` for changes in the current maintenance pass, known gaps, and validation status. See `docs/SUPABASE_MIGRATION_GUIDE.md` for the exact database migration order, Edge Function deployment, Auth redirect setup, and two-account privacy verification steps.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -5,6 +7,7 @@ import 'core/database/app_database.dart';
 import 'core/routing/main_navigation.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/screens/login_page.dart';
+import 'features/auth/presentation/screens/password_recovery_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,8 +44,27 @@ class HolagramX extends StatefulWidget {
 }
 
 class _HolagramXState extends State<HolagramX> {
+  late final StreamSubscription<AuthState> _authSubscription;
+  bool _isPasswordRecovery = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((
+      state,
+    ) {
+      if (!mounted) return;
+      if (state.event == AuthChangeEvent.passwordRecovery) {
+        setState(() => _isPasswordRecovery = true);
+      } else if (state.event == AuthChangeEvent.userUpdated) {
+        setState(() => _isPasswordRecovery = false);
+      }
+    });
+  }
+
   @override
   void dispose() {
+    unawaited(_authSubscription.cancel());
     widget.database.close();
     super.dispose();
   }
@@ -58,6 +80,10 @@ class _HolagramXState extends State<HolagramX> {
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const LoginPage();
+          }
+
+          if (_isPasswordRecovery) {
+            return const PasswordRecoveryPage();
           }
 
           final session = Supabase.instance.client.auth.currentSession;

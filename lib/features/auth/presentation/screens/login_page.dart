@@ -16,6 +16,7 @@ class _LoginPageState extends State<LoginPage> {
   final passwordController = TextEditingController();
 
   bool isLoading = false;
+  bool isResetLoading = false;
   bool obscurePassword = true;
 
   @override
@@ -73,27 +74,37 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> resetPassword() async {
-    final email = emailController.text.trim().toLowerCase();
+    if (isResetLoading) return;
 
+    final email = emailController.text.trim().toLowerCase();
     if (email.isEmpty) {
       showMessage('Enter your email address first.');
       return;
     }
 
+    setState(() => isResetLoading = true);
     try {
-      await Supabase.instance.client.auth.resetPasswordForEmail(email);
+      // The Edge Function applies the server-side per-email reset limit.
+      // It intentionally returns the same response for existing and
+      // non-existing accounts to avoid account enumeration.
+      await Supabase.instance.client.functions.invoke(
+        'request-password-reset',
+        body: {'email': email},
+      );
 
       if (mounted) {
-        showMessage('Password reset email sent.');
+        showMessage(
+          'If an account exists for this email, a password reset link has been sent.',
+        );
       }
-    } on AuthException catch (e) {
+    } catch (_) {
       if (mounted) {
-        showMessage(e.message);
+        showMessage(
+          'Could not request password reset. Please try again later.',
+        );
       }
-    } catch (e) {
-      if (mounted) {
-        showMessage('Could not send reset email: $e');
-      }
+    } finally {
+      if (mounted) setState(() => isResetLoading = false);
     }
   }
 
@@ -253,11 +264,20 @@ class _LoginPageState extends State<LoginPage> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
-                      onPressed: isLoading ? null : resetPassword,
-                      child: const Text(
-                        'Forgot password?',
-                        style: TextStyle(color: AppColors.mint),
-                      ),
+                      onPressed: isResetLoading ? null : resetPassword,
+                      child: isResetLoading
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.mint,
+                              ),
+                            )
+                          : const Text(
+                              'Forgot password?',
+                              style: TextStyle(color: AppColors.mint),
+                            ),
                     ),
                   ),
 

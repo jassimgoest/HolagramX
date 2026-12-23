@@ -79,25 +79,35 @@ class PostRepository {
     );
 
     final rows = List<Map<String, dynamic>>.from(response as List);
-    return rows.map((row) {
-      final mediaPath = row['media_path'] as String;
-      return Post(
-        id: row['id'] as String,
-        userId: row['user_id'] as String,
-        caption: row['caption'] as String? ?? '',
-        mediaPath: mediaPath,
-        mediaType: row['media_type'] as String? ?? 'image',
-        createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
-        likesCount: (row['likes_count'] as num?)?.toInt() ?? 0,
-        followersCount: (row['followers_count'] as num?)?.toInt() ?? 0,
-        mediaUrl: client.storage.from('post-media').getPublicUrl(mediaPath),
-        fullName: row['full_name'] as String? ?? '',
-        username: row['username'] as String? ?? '',
-        avatarUrl: row['avatar_url'] as String?,
-        isLiked: row['is_liked'] as bool? ?? false,
-        isFollowing: row['is_following'] as bool? ?? false,
-      );
-    }).toList(growable: false);
+    return Future.wait(
+      rows
+          .map((row) async {
+            final mediaPath = row['media_path'] as String;
+            // post-media is a private bucket; signed URLs are issued only after
+            // Storage RLS confirms that the current user may access this media.
+            final mediaUrl = await client.storage
+                .from('post-media')
+                .createSignedUrl(mediaPath, 60 * 60);
+
+            return Post(
+              id: row['id'] as String,
+              userId: row['user_id'] as String,
+              caption: row['caption'] as String? ?? '',
+              mediaPath: mediaPath,
+              mediaType: row['media_type'] as String? ?? 'image',
+              createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
+              likesCount: (row['likes_count'] as num?)?.toInt() ?? 0,
+              followersCount: (row['followers_count'] as num?)?.toInt() ?? 0,
+              mediaUrl: mediaUrl,
+              fullName: row['full_name'] as String? ?? '',
+              username: row['username'] as String? ?? '',
+              avatarUrl: row['avatar_url'] as String?,
+              isLiked: row['is_liked'] as bool? ?? false,
+              isFollowing: row['is_following'] as bool? ?? false,
+            );
+          })
+          .toList(growable: false),
+    );
   }
 
   Future<void> toggleLike(String postId, bool currentlyLiked) async {

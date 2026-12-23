@@ -58,9 +58,7 @@ class PostController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
 
     try {
-      final freshPosts = await repository.fetchPosts(
-        limit: pageSize,
-      );
+      final freshPosts = await repository.fetchPosts(limit: pageSize);
       if (_disposed || generation != _feedGeneration) return;
       posts = freshPosts;
       _nextCursor = freshPosts.isEmpty ? null : freshPosts.last;

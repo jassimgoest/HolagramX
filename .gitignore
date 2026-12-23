@@ -74,3 +74,11 @@ key.properties
 /macos/Flutter/ephemeral/
 /ios/Flutter/ephemeral/
 .flutter-plugins
+
+# Additional generated platform files
+**/.gradle/
+**/local.properties
+**/ephemeral/
+**/Generated.xcconfig
+**/flutter_export_environment.sh
+.flutter-plugins-dependencies

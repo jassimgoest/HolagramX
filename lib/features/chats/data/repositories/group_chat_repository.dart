@@ -7,10 +7,11 @@ import '../../domain/entities/group_chat.dart';
 
 class GroupChatRepository {
   final SupabaseClient client;
-  final Map<String, ({Future<String> future, DateTime expiresAt})> _mediaUrlCache = {};
+  final Map<String, ({Future<String> future, DateTime expiresAt})>
+  _mediaUrlCache = {};
 
   GroupChatRepository({SupabaseClient? client})
-      : client = client ?? Supabase.instance.client;
+    : client = client ?? Supabase.instance.client;
 
   String get currentUserId {
     final id = client.auth.currentUser?.id;
@@ -54,24 +55,27 @@ class GroupChatRepository {
 
   Future<List<GroupSummary>> getGroups() async {
     final rows = await client.rpc('get_group_chat_inbox');
-    return (rows as List).map<GroupSummary>((raw) {
-      final row = Map<String, dynamic>.from(raw);
-      final type = row['last_message_type'] as String? ?? 'text';
-      final preview = type == 'image'
-          ? '📷 Photo'
-          : type == 'video'
+    return (rows as List)
+        .map<GroupSummary>((raw) {
+          final row = Map<String, dynamic>.from(raw);
+          final type = row['last_message_type'] as String? ?? 'text';
+          final preview = type == 'image'
+              ? '📷 Photo'
+              : type == 'video'
               ? '🎥 Video'
               : row['last_message'] as String? ?? 'Group created';
-      return GroupSummary(
-        id: row['group_id'] as String,
-        name: row['name'] as String,
-        createdBy: row['created_by'] as String,
-        memberCount: (row['member_count'] as num).toInt(),
-        myRole: row['my_role'] as String? ?? 'member',
-        lastMessage: preview,
-        lastMessageAt: DateTime.parse(row['last_message_at'] as String).toLocal(),
-      );
-    }).toList(growable: false);
+          return GroupSummary(
+            id: row['group_id'] as String,
+            name: row['name'] as String,
+            createdBy: row['created_by'] as String,
+            memberCount: (row['member_count'] as num).toInt(),
+            myRole: row['my_role'] as String? ?? 'member',
+            lastMessage: preview,
+            lastMessageAt: DateTime.parse(row['last_message_at'] as String)
+                .toLocal(),
+          );
+        })
+        .toList(growable: false);
   }
 
   Future<List<GroupChatMessage>> getMessages(
@@ -81,7 +85,9 @@ class GroupChatRepository {
   }) async {
     var query = client
         .from('chat_group_messages')
-        .select('id, group_id, sender_id, content, message_type, media_path, created_at')
+        .select(
+          'id, group_id, sender_id, content, message_type, media_path, created_at',
+        )
         .eq('group_id', groupId);
 
     if (beforeMessage != null) {
@@ -98,7 +104,10 @@ class GroupChatRepository {
 
     if (rows.isEmpty) return const [];
 
-    final senderIds = rows.map((row) => row['sender_id'] as String).toSet().toList();
+    final senderIds = rows
+        .map((row) => row['sender_id'] as String)
+        .toSet()
+        .toList();
     final profiles = await client
         .from('profiles')
         .select('id, full_name, username, avatar_url')
@@ -118,8 +127,8 @@ class GroupChatRepository {
       final name = fullName.isNotEmpty
           ? fullName
           : username.isNotEmpty
-              ? username
-              : 'HolagramX User';
+          ? username
+          : 'HolagramX User';
       return GroupChatMessage.fromMap(
         Map<String, dynamic>.from(row),
         currentUserId: userId,
@@ -148,7 +157,9 @@ class GroupChatRepository {
           'content': clean,
           'message_type': 'text',
         })
-        .select('id, group_id, sender_id, content, message_type, media_path, created_at')
+        .select(
+          'id, group_id, sender_id, content, message_type, media_path, created_at',
+        )
         .single();
     return GroupChatMessage.fromMap(
       Map<String, dynamic>.from(row),
@@ -193,11 +204,13 @@ class GroupChatRepository {
     final storagePath =
         '$groupId/$userId/${DateTime.now().microsecondsSinceEpoch}.$extension';
 
-    await client.storage.from('group-chat-media').upload(
-      storagePath,
-      file,
-      fileOptions: FileOptions(contentType: contentType, upsert: false),
-    );
+    await client.storage
+        .from('group-chat-media')
+        .upload(
+          storagePath,
+          file,
+          fileOptions: FileOptions(contentType: contentType, upsert: false),
+        );
 
     try {
       final row = await client
@@ -209,7 +222,9 @@ class GroupChatRepository {
             'message_type': mediaType,
             'media_path': storagePath,
           })
-          .select('id, group_id, sender_id, content, message_type, media_path, created_at')
+          .select(
+            'id, group_id, sender_id, content, message_type, media_path, created_at',
+          )
           .single();
       return GroupChatMessage.fromMap(
         Map<String, dynamic>.from(row),

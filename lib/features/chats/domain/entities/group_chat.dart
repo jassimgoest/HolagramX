@@ -16,7 +16,9 @@ class GroupCandidate {
     final username = row['username'] as String? ?? '';
     return GroupCandidate(
       id: row['id'] as String,
-      name: fullName.isNotEmpty ? fullName : (username.isNotEmpty ? username : 'HolagramX User'),
+      name: fullName.isNotEmpty
+          ? fullName
+          : (username.isNotEmpty ? username : 'HolagramX User'),
       username: username,
       avatarUrl: row['avatar_url'] as String?,
     );

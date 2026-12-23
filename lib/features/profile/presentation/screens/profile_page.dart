@@ -119,10 +119,7 @@ class _ProfilePageState extends State<ProfilePage>
 
     final results = await Future.wait<dynamic>([
       _postRepository.fetchPosts(userId: userId, limit: 1000),
-      _supabase.rpc(
-        'get_profile_stats',
-        params: {'p_profile_id': userId},
-      ),
+      _supabase.rpc('get_profile_stats', params: {'p_profile_id': userId}),
     ]);
 
     final profilePosts = results[0] as List<Post>;
@@ -134,15 +131,17 @@ class _ProfilePageState extends State<ProfilePage>
     followersCount = (stats['followers_count'] as num?)?.toInt() ?? 0;
     followingCount = (stats['following_count'] as num?)?.toInt() ?? 0;
 
-    posts = profilePosts.map((post) {
-      return <String, dynamic>{
-        'id': post.id,
-        'caption': post.caption,
-        'media_type': post.mediaType,
-        'media_url': post.mediaUrl,
-        'created_at': post.createdAt.toIso8601String(),
-      };
-    }).toList(growable: false);
+    posts = profilePosts
+        .map((post) {
+          return <String, dynamic>{
+            'id': post.id,
+            'caption': post.caption,
+            'media_type': post.mediaType,
+            'media_url': post.mediaUrl,
+            'created_at': post.createdAt.toIso8601String(),
+          };
+        })
+        .toList(growable: false);
   }
 
   Future<void> refreshProfile() async {
@@ -269,7 +268,6 @@ class _ProfilePageState extends State<ProfilePage>
       final fileName = '${DateTime.now().microsecondsSinceEpoch}.jpg';
 
       final storagePath = '$authenticatedUserId/$fileName';
-
 
       // Upload to Supabase Storage.
       await _supabase.storage

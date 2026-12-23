@@ -306,10 +306,8 @@ class _ChatPageState extends State<ChatPage> {
                 Material(
                   color: AppColors.surfaceLight,
                   child: InkWell(
-                    onTap: () => _openImageViewer(
-                      imageUrl: imageUrl,
-                      heroTag: heroTag,
-                    ),
+                    onTap: () =>
+                        _openImageViewer(imageUrl: imageUrl, heroTag: heroTag),
                     child: Hero(
                       tag: heroTag,
                       child: Image.network(
@@ -321,22 +319,23 @@ class _ChatPageState extends State<ChatPage> {
                         cacheHeight: 558,
                         gaplessPlayback: true,
                         filterQuality: FilterQuality.low,
-                        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-                          if (wasSynchronouslyLoaded || frame != null) {
-                            return AnimatedOpacity(
-                              opacity: 1,
-                              duration: const Duration(milliseconds: 180),
-                              curve: Curves.easeOut,
-                              child: child,
-                            );
-                          }
+                        frameBuilder:
+                            (context, child, frame, wasSynchronouslyLoaded) {
+                              if (wasSynchronouslyLoaded || frame != null) {
+                                return AnimatedOpacity(
+                                  opacity: 1,
+                                  duration: const Duration(milliseconds: 180),
+                                  curve: Curves.easeOut,
+                                  child: child,
+                                );
+                              }
 
-                          return _imagePlaceholder(
-                            width: imageWidth,
-                            height: imageHeight,
-                            message: 'Loading photo…',
-                          );
-                        },
+                              return _imagePlaceholder(
+                                width: imageWidth,
+                                height: imageHeight,
+                                message: 'Loading photo…',
+                              );
+                            },
                         loadingBuilder: (context, child, progress) {
                           if (progress == null) return child;
 
@@ -362,12 +361,13 @@ class _ChatPageState extends State<ChatPage> {
                                   child: LinearProgressIndicator(
                                     value: value,
                                     minHeight: 3,
-                                    backgroundColor:
-                                        AppColors.muted.withValues(alpha: .25),
+                                    backgroundColor: AppColors.muted.withValues(
+                                      alpha: .25,
+                                    ),
                                     valueColor:
                                         const AlwaysStoppedAnimation<Color>(
-                                      AppColors.mint,
-                                    ),
+                                          AppColors.mint,
+                                        ),
                                   ),
                                 ),
                               ),
@@ -447,20 +447,14 @@ class _ChatPageState extends State<ChatPage> {
           const SizedBox(height: 10),
           Text(
             message,
-            style: const TextStyle(
-              color: AppColors.muted,
-              fontSize: 11,
-            ),
+            style: const TextStyle(color: AppColors.muted, fontSize: 11),
           ),
         ],
       ),
     );
   }
 
-  void _openImageViewer({
-    required String imageUrl,
-    required String heroTag,
-  }) {
+  void _openImageViewer({required String imageUrl, required String heroTag}) {
     showDialog<void>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: .94),
@@ -727,7 +721,9 @@ class _ChatPageState extends State<ChatPage> {
         children: [
           Expanded(
             child: AnimatedBuilder(
-              animation: widget.controller.messagesListenableFor(conversationId),
+              animation: widget.controller.messagesListenableFor(
+                conversationId,
+              ),
               builder: (context, child) {
                 final messages = widget.controller.messagesFor(conversationId);
 

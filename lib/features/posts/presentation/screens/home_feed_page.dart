@@ -208,7 +208,8 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
             child: ListView.builder(
               controller: _scrollController,
               padding: const EdgeInsets.only(top: 8, bottom: 20),
-              itemCount: controller.posts.length +
+              itemCount:
+                  controller.posts.length +
                   (controller.hasMorePosts || controller.isLoadingMore ? 1 : 0),
               itemBuilder: (context, index) {
                 if (index >= controller.posts.length) {
