@@ -8,6 +8,8 @@ Run the migrations against the same Supabase project used by the HolagramX app.
 2. Apply `supabase/migrations/20261223_feed_and_chat_pagination_indexes.sql` if it has not already been applied.
 3. Apply `supabase/migrations/20261223_group_chat_and_security.sql`.
 4. Apply `supabase/migrations/20261223_account_privacy_and_password_recovery.sql`.
+5. Apply `supabase/migrations/20261224_follow_lists.sql` (followers / following lists).
+6. Apply `supabase/migrations/20261225_pulse_short_videos.sql` (Pulse short videos).
 
 Do not paste the filename into SQL Editor. Open the `.sql` file, copy its entire contents, and paste the SQL itself into a new Supabase SQL Editor query.
 

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../shared/utils/media_info.dart';
 import '../../domain/entities/chat_contact.dart';
 import '../../domain/entities/chat_message.dart';
 
@@ -310,7 +311,17 @@ class ChatRepository {
         ? pickedFile.name.split('.').last.toLowerCase()
         : (mediaType == 'image' ? 'jpg' : 'mp4');
 
-    final fileName = '${DateTime.now().microsecondsSinceEpoch}.$extension';
+    // Size (and a poster frame for videos) is stored in the file name so the
+    // chat can lay the message out correctly before it downloads anything.
+    final info = mediaType == 'image'
+        ? await inspectImage(file)
+        : await inspectVideo(file);
+
+    final stem = MediaNameInfo.stem(
+      DateTime.now().microsecondsSinceEpoch,
+      info,
+    );
+    final fileName = '$stem.$extension';
 
     final storagePath = '$conversationId/$userId/$fileName';
     final contentType = _contentType(extension, mediaType);
@@ -322,6 +333,29 @@ class ChatRepository {
           file,
           fileOptions: FileOptions(contentType: contentType, upsert: false),
         );
+
+    final posterPath = MediaNameInfo.thumbnailPath(storagePath);
+    final poster = info.thumbnail;
+
+    if (poster != null) {
+      try {
+        await client.storage
+            .from(mediaBucket)
+            .upload(
+              posterPath,
+              poster,
+              fileOptions: const FileOptions(
+                contentType: 'image/jpeg',
+                upsert: false,
+              ),
+            );
+      } catch (e) {
+        // The file name says a poster exists, so keep both consistent: remove
+        // the video and fail the send instead of leaving a dangling reference.
+        await client.storage.from(mediaBucket).remove([storagePath]);
+        rethrow;
+      }
+    }
 
     try {
       final row = await client
@@ -349,7 +383,10 @@ class ChatRepository {
         mediaPath: storagePath,
       );
     } catch (_) {
-      await client.storage.from(mediaBucket).remove([storagePath]);
+      await client.storage.from(mediaBucket).remove([
+        storagePath,
+        if (info.thumbnail != null) posterPath,
+      ]);
       rethrow;
     }
   }
@@ -380,7 +417,11 @@ class ChatRepository {
     final mediaPath = message.mediaPath;
     if (mediaPath != null && mediaPath.isNotEmpty) {
       try {
-        await client.storage.from(mediaBucket).remove([mediaPath]);
+        await client.storage.from(mediaBucket).remove([
+          mediaPath,
+          if (MediaNameInfo.parse(mediaPath).hasThumbnail)
+            MediaNameInfo.thumbnailPath(mediaPath),
+        ]);
       } catch (error, stackTrace) {
         debugPrint('Deleted chat message but media cleanup failed: $error');
         debugPrintStack(stackTrace: stackTrace);

@@ -1,3 +1,5 @@
+import '../../../../shared/utils/media_info.dart';
+
 import 'dart:io';
 
 import 'package:image_picker/image_picker.dart';
@@ -201,8 +203,18 @@ class GroupChatRepository {
     if (contentType == null) throw ArgumentError('Unsupported file format.');
 
     final userId = currentUserId;
-    final storagePath =
-        '$groupId/$userId/${DateTime.now().microsecondsSinceEpoch}.$extension';
+
+    // Size (and a poster frame for videos) is stored in the file name so the
+    // chat can lay the message out before downloading anything.
+    final info = mediaType == 'image'
+        ? await inspectImage(file)
+        : await inspectVideo(file);
+    final stem = MediaNameInfo.stem(
+      DateTime.now().microsecondsSinceEpoch,
+      info,
+    );
+    final storagePath = '$groupId/$userId/$stem.$extension';
+    final posterPath = MediaNameInfo.thumbnailPath(storagePath);
 
     await client.storage
         .from('group-chat-media')
@@ -211,6 +223,27 @@ class GroupChatRepository {
           file,
           fileOptions: FileOptions(contentType: contentType, upsert: false),
         );
+
+    final poster = info.thumbnail;
+    if (poster != null) {
+      try {
+        await client.storage
+            .from('group-chat-media')
+            .upload(
+              posterPath,
+              poster,
+              fileOptions: const FileOptions(
+                contentType: 'image/jpeg',
+                upsert: false,
+              ),
+            );
+      } catch (_) {
+        try {
+          await client.storage.from('group-chat-media').remove([storagePath]);
+        } catch (_) {}
+        rethrow;
+      }
+    }
 
     try {
       final row = await client
@@ -232,7 +265,10 @@ class GroupChatRepository {
       );
     } catch (_) {
       try {
-        await client.storage.from('group-chat-media').remove([storagePath]);
+        await client.storage.from('group-chat-media').remove([
+          storagePath,
+          if (info.thumbnail != null) posterPath,
+        ]);
       } catch (_) {
         // Keep the original message-insert error; cleanup can be retried later.
       }

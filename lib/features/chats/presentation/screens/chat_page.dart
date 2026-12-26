@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:video_player/video_player.dart';
 
 import '../../../../core/theme/app_colors.dart';
-import '../../../../shared/utils/image_sizing.dart';
+import '../../../../shared/utils/media_info.dart';
+import '../../../../shared/widgets/video_viewer_page.dart';
+import '../widgets/chat_media_widgets.dart';
 import '../../domain/entities/chat_contact.dart';
 import '../../domain/entities/chat_message.dart';
 import '../controllers/chat_controller.dart';
@@ -261,198 +262,23 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _buildImageMessage(ChatMessage message) {
     final path = message.mediaPath;
-    const imageWidth = 248.0;
-    const imageHeight = 186.0;
 
     if (path == null || path.isEmpty) {
-      return _imagePlaceholder(
-        width: imageWidth,
-        height: imageHeight,
-        message: 'Image unavailable',
-        showRetry: false,
+      return const Text(
+        'Image unavailable',
+        style: TextStyle(color: AppColors.muted),
       );
     }
 
-    return FutureBuilder<String>(
-      future: widget.controller.getMediaUrl(path),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return _imagePlaceholder(
-            width: imageWidth,
-            height: imageHeight,
-            message: 'Loading photo…',
-          );
-        }
+    final heroTag = 'chat-photo-${message.id}';
 
-        if (snapshot.hasError || !snapshot.hasData || snapshot.data!.isEmpty) {
-          return _imagePlaceholder(
-            width: imageWidth,
-            height: imageHeight,
-            message: 'Could not load photo',
-            showRetry: false,
-          );
-        }
-
-        final imageUrl = snapshot.data!;
-        final heroTag = 'chat-photo-${message.id}';
-
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(15),
-          child: SizedBox(
-            width: imageWidth,
-            height: imageHeight,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Material(
-                  color: AppColors.surfaceLight,
-                  child: InkWell(
-                    onTap: () =>
-                        _openImageViewer(imageUrl: imageUrl, heroTag: heroTag),
-                    child: Hero(
-                      tag: heroTag,
-                      child: Image.network(
-                        imageUrl,
-                        width: imageWidth,
-                        height: imageHeight,
-                        fit: BoxFit.cover,
-                        // Width only: setting cacheHeight too would squash
-                        // every photo to the same 4:3 shape.
-                        cacheWidth: imageCacheWidth(context, imageWidth),
-                        gaplessPlayback: true,
-                        filterQuality: FilterQuality.medium,
-                        frameBuilder:
-                            (context, child, frame, wasSynchronouslyLoaded) {
-                              if (wasSynchronouslyLoaded || frame != null) {
-                                return AnimatedOpacity(
-                                  opacity: 1,
-                                  duration: const Duration(milliseconds: 180),
-                                  curve: Curves.easeOut,
-                                  child: child,
-                                );
-                              }
-
-                              return _imagePlaceholder(
-                                width: imageWidth,
-                                height: imageHeight,
-                                message: 'Loading photo…',
-                              );
-                            },
-                        loadingBuilder: (context, child, progress) {
-                          if (progress == null) return child;
-
-                          final expected = progress.expectedTotalBytes;
-                          final value = expected == null
-                              ? null
-                              : progress.cumulativeBytesLoaded / expected;
-
-                          return Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              _imagePlaceholder(
-                                width: imageWidth,
-                                height: imageHeight,
-                                message: 'Loading photo…',
-                              ),
-                              Positioned(
-                                left: 22,
-                                right: 22,
-                                bottom: 18,
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: LinearProgressIndicator(
-                                    value: value,
-                                    minHeight: 3,
-                                    backgroundColor: AppColors.muted.withValues(
-                                      alpha: .25,
-                                    ),
-                                    valueColor:
-                                        const AlwaysStoppedAnimation<Color>(
-                                          AppColors.mint,
-                                        ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                        errorBuilder: (context, error, stackTrace) {
-                          return _imagePlaceholder(
-                            width: imageWidth,
-                            height: imageHeight,
-                            message: 'Photo failed to load',
-                            showRetry: false,
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: 9,
-                  bottom: 9,
-                  child: IgnorePointer(
-                    child: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: .48),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: .16),
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.open_in_full_rounded,
-                        color: Colors.white,
-                        size: 15,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _imagePlaceholder({
-    required double width,
-    required double height,
-    required String message,
-    bool showRetry = true,
-  }) {
-    return Container(
-      width: width,
-      height: height,
-      color: AppColors.surfaceLight,
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (showRetry)
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: AppColors.mint,
-              ),
-            )
-          else
-            const Icon(
-              Icons.broken_image_outlined,
-              color: AppColors.muted,
-              size: 27,
-            ),
-          const SizedBox(height: 10),
-          Text(
-            message,
-            style: const TextStyle(color: AppColors.muted, fontSize: 11),
-          ),
-        ],
-      ),
+    return ChatImageMessage(
+      urlFuture: widget.controller.getMediaUrl(path),
+      aspectRatio: MediaNameInfo.parse(path).aspectRatio,
+      heroTag: heroTag,
+      timeLabel: TimeOfDay.fromDateTime(message.createdAt).format(context),
+      isMe: message.isMe,
+      onOpen: (url) => _openImageViewer(imageUrl: url, heroTag: heroTag),
     );
   }
 
@@ -518,13 +344,24 @@ class _ChatPageState extends State<ChatPage> {
     if (path == null || path.isEmpty) {
       return const Text(
         'Video unavailable',
-        style: TextStyle(color: AppColors.ivory),
+        style: TextStyle(color: AppColors.muted),
       );
     }
 
-    return _ChatVideoPlayer(
-      key: ValueKey(message.id),
-      urlFuture: widget.controller.getMediaUrl(path),
+    final info = MediaNameInfo.parse(path);
+
+    return ChatVideoMessage(
+      thumbnailUrlFuture: info.hasThumbnail
+          ? widget.controller.getMediaUrl(MediaNameInfo.thumbnailPath(path))
+          : null,
+      aspectRatio: info.aspectRatio,
+      timeLabel: TimeOfDay.fromDateTime(message.createdAt).format(context),
+      isMe: message.isMe,
+      onPlay: () => VideoViewerPage.open(
+        context,
+        urlFuture: widget.controller.getMediaUrl(path),
+        title: widget.contact.name,
+      ),
     );
   }
 
@@ -596,6 +433,21 @@ class _ChatPageState extends State<ChatPage> {
   Widget _buildMessage(ChatMessage message) {
     final isMedia =
         message.messageType == 'image' || message.messageType == 'video';
+
+    if (isMedia) {
+      return GestureDetector(
+        onLongPress: message.isMe ? () => _confirmDeleteMessage(message) : null,
+        child: Align(
+          alignment: message.isMe
+              ? Alignment.centerRight
+              : Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _buildMessageContent(message),
+          ),
+        ),
+      );
+    }
 
     return GestureDetector(
       onLongPress: message.isMe ? () => _confirmDeleteMessage(message) : null,
@@ -832,149 +684,6 @@ class _ChatPageState extends State<ChatPage> {
                 ],
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ChatVideoPlayer extends StatefulWidget {
-  final Future<String> urlFuture;
-
-  const _ChatVideoPlayer({super.key, required this.urlFuture});
-
-  @override
-  State<_ChatVideoPlayer> createState() => _ChatVideoPlayerState();
-}
-
-class _ChatVideoPlayerState extends State<_ChatVideoPlayer> {
-  VideoPlayerController? videoController;
-  bool isInitializing = true;
-  String? errorMessage;
-
-  @override
-  void initState() {
-    super.initState();
-    initializeVideo();
-  }
-
-  Future<void> initializeVideo() async {
-    try {
-      final url = await widget.urlFuture;
-
-      final controller = VideoPlayerController.networkUrl(Uri.parse(url));
-
-      videoController = controller;
-      await controller.initialize();
-
-      if (!mounted) {
-        await controller.dispose();
-        return;
-      }
-
-      await controller.setLooping(false);
-
-      if (!mounted) return;
-
-      setState(() {
-        isInitializing = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() {
-        isInitializing = false;
-        errorMessage = e.toString();
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    videoController?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (isInitializing) {
-      return const SizedBox(
-        width: 230,
-        height: 184,
-        child: Center(child: CircularProgressIndicator(color: AppColors.mint)),
-      );
-    }
-
-    if (errorMessage != null || videoController == null) {
-      return const SizedBox(
-        width: 230,
-        height: 184,
-        child: Center(
-          child: Text(
-            'Could not load video',
-            style: TextStyle(color: AppColors.ivory),
-          ),
-        ),
-      );
-    }
-
-    final controller = videoController!;
-
-    return SizedBox(
-      width: 230,
-      child: Column(
-        children: [
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: ColoredBox(
-                color: AppColors.backgroundDeep,
-                child: FittedBox(
-                  fit: BoxFit.contain,
-                  child: SizedBox(
-                    width: controller.value.size.width,
-                    height: controller.value.size.height,
-                    child: VideoPlayer(controller),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 5),
-          Row(
-            children: [
-              IconButton(
-                onPressed: () {
-                  setState(() {
-                    if (controller.value.isPlaying) {
-                      controller.pause();
-                    } else {
-                      controller.play();
-                    }
-                  });
-                },
-                icon: Icon(
-                  controller.value.isPlaying
-                      ? Icons.pause_circle
-                      : Icons.play_circle,
-                  color: AppColors.mint,
-                  size: 30,
-                ),
-              ),
-              Expanded(
-                child: VideoProgressIndicator(
-                  controller,
-                  allowScrubbing: true,
-                  colors: const VideoProgressColors(
-                    playedColor: AppColors.mint,
-                    bufferedColor: AppColors.muted,
-                    backgroundColor: AppColors.surfaceLight,
-                  ),
-                ),
-              ),
-            ],
           ),
         ],
       ),

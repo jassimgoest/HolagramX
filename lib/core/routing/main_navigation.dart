@@ -17,6 +17,10 @@ import '../../features/posts/presentation/screens/create_post_page.dart';
 import '../../features/posts/presentation/screens/home_feed_page.dart';
 import '../../features/posts/presentation/screens/explore_page.dart';
 
+import '../../features/pulse/data/repositories/pulse_repository.dart';
+import '../../features/pulse/presentation/controllers/pulse_controller.dart';
+import '../../features/pulse/presentation/screens/pulse_page.dart';
+
 class MainNavigation extends StatefulWidget {
   final AppDatabase database;
 
@@ -27,11 +31,24 @@ class MainNavigation extends StatefulWidget {
 }
 
 class _MainNavigationState extends State<MainNavigation> {
-  int selectedIndex = 0;
+  static const int _homeTab = 0;
+  static const int _pulseTab = 1;
+  static const int _messagesTab = 2;
+  static const int _createTab = 3;
+  static const int _exploreTab = 4;
+  static const int _profileTab = 5;
 
-  late final List<Widget> pages;
+  int selectedIndex = _homeTab;
+
+  // Tabs are built the first time they are opened. Home and Messages start
+  // with the app; the others (Explore, Pulse, Profile, Create) only load their
+  // data when the user actually visits them, which keeps start-up fast.
+  final Set<int> _visitedTabs = {_homeTab, _messagesTab};
+
   late final PostController postController;
   late final ChatController chatController;
+  late final PulseRepository pulseRepository;
+  late final PulseController pulseController;
 
   @override
   void initState() {
@@ -39,61 +56,90 @@ class _MainNavigationState extends State<MainNavigation> {
 
     chatController = ChatController(ChatRepository());
     postController = PostController(PostRepository());
+    pulseRepository = PulseRepository();
+    pulseController = PulseController(pulseRepository);
 
     // These controllers are owned by this navigation shell and are
     // initialized once for the signed-in session.
     unawaited(chatController.initialize());
     unawaited(postController.initialize());
-
-    pages = [
-      HomeFeedPage(controller: postController, chatController: chatController),
-      ChatsPage(controller: chatController),
-      CreatePostPage(controller: postController),
-      ExplorePage(
-        postController: postController,
-        chatController: chatController,
-        onOpenPost: (postId) {
-          setState(() {
-            selectedIndex = 0;
-          });
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            postController.requestPost(postId);
-          });
-        },
-      ),
-      ProfilePage(
-        database: widget.database,
-        chatController: chatController,
-        onOpenPost: (postId) {
-          setState(() {
-            selectedIndex = 0;
-          });
-
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            postController.requestPost(postId);
-          });
-        },
-      ),
-    ];
   }
 
   @override
   void dispose() {
     chatController.dispose();
     postController.dispose();
+    pulseController.dispose();
     super.dispose();
+  }
+
+  void _openPostInHome(String postId) {
+    setState(() {
+      selectedIndex = _homeTab;
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      postController.requestPost(postId);
+    });
+  }
+
+  Widget _tab(int index, Widget Function() builder) {
+    if (!_visitedTabs.contains(index)) return const SizedBox.shrink();
+    return builder();
+  }
+
+  List<Widget> _buildPages() {
+    return [
+      HomeFeedPage(controller: postController, chatController: chatController),
+      _tab(
+        _pulseTab,
+        () => PulsePage(
+          controller: pulseController,
+          repository: pulseRepository,
+          chatController: chatController,
+          isActive: selectedIndex == _pulseTab,
+        ),
+      ),
+      ChatsPage(controller: chatController),
+      _tab(
+        _createTab,
+        () => CreatePostPage(
+          controller: postController,
+          pulseController: pulseController,
+          isActive: selectedIndex == _createTab,
+        ),
+      ),
+      _tab(
+        _exploreTab,
+        () => ExplorePage(
+          postController: postController,
+          chatController: chatController,
+          onOpenPost: _openPostInHome,
+        ),
+      ),
+      _tab(
+        _profileTab,
+        () => ProfilePage(
+          database: widget.database,
+          chatController: chatController,
+          onOpenPost: _openPostInHome,
+        ),
+      ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(index: selectedIndex, children: pages),
+      body: IndexedStack(index: selectedIndex, children: _buildPages()),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
         onDestinationSelected: (index) {
+          if (index == selectedIndex) return;
+
           setState(() {
+            _visitedTabs.add(index);
             selectedIndex = index;
           });
         },
@@ -101,12 +147,17 @@ class _MainNavigationState extends State<MainNavigation> {
         indicatorColor: AppColors.surfaceLight,
         elevation: 0,
         height: 68,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
             label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.bolt_outlined),
+            selectedIcon: Icon(Icons.bolt_rounded),
+            label: 'Pulse',
           ),
           NavigationDestination(
             icon: Icon(Icons.chat_bubble_outline),

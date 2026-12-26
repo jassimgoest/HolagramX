@@ -14,6 +14,7 @@ import '../../../../shared/utils/image_sizing.dart';
 import '../../../chats/presentation/controllers/chat_controller.dart';
 import '../../../posts/data/repositories/post_repository.dart';
 import '../../../posts/domain/entities/post.dart';
+import '../../../pulse/presentation/widgets/pulse_profile_section.dart';
 import '../../data/repositories/follow_list_repository.dart';
 import 'follow_list_page.dart';
 import 'settings_page.dart';
@@ -949,13 +950,22 @@ class _ProfilePageState extends State<ProfilePage>
             unselectedLabelColor: AppColors.muted,
             tabs: const [
               Tab(icon: Icon(Icons.grid_on_outlined)),
-              Tab(icon: Icon(Icons.video_library_outlined)),
+              Tab(icon: Icon(Icons.bolt_rounded)),
             ],
           ),
           Expanded(
             child: TabBarView(
               controller: _tabController,
-              children: [buildPostGrid(imagePosts), buildPostGrid(videoPosts)],
+              children: [
+                buildPostGrid(imagePosts),
+                if (userId != null)
+                  PulseProfileSection(
+                    userId: userId!,
+                    chatController: widget.chatController,
+                  )
+                else
+                  buildPostGrid(videoPosts),
+              ],
             ),
           ),
         ],
