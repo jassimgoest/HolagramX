@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/utils/image_sizing.dart';
 import '../../../chats/presentation/controllers/chat_controller.dart';
 import '../../../profile/presentation/screens/user_profile_page.dart';
 import '../../domain/entities/post.dart';
@@ -24,6 +25,7 @@ class HomeFeedPage extends StatefulWidget {
 class _HomeFeedPageState extends State<HomeFeedPage> {
   final ScrollController _scrollController = ScrollController();
   final Map<String, GlobalKey> _postKeys = <String, GlobalKey>{};
+  final Set<String> _precachedPostIds = <String>{};
 
   String? _scheduledPostId;
 
@@ -87,6 +89,29 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
     _postKeys.remove(postId);
     controller.clearPendingPost(postId);
     _scheduledPostId = null;
+  }
+
+  /// Starts downloading the next two photos while the user is still reading
+  /// this one, so scrolling never shows an empty box.
+  void _precacheAhead(BuildContext context, List<Post> posts, int index) {
+    final width = imageCacheWidth(context, MediaQuery.sizeOf(context).width);
+
+    for (var i = index + 1; i <= index + 2 && i < posts.length; i++) {
+      final next = posts[i];
+
+      if (next.mediaType != 'image' || next.mediaUrl.isEmpty) continue;
+      if (!_precachedPostIds.add(next.id)) continue;
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+
+        precacheImage(
+          ResizeImage(NetworkImage(next.mediaUrl), width: width),
+          context,
+          onError: (error, stackTrace) {},
+        );
+      });
+    }
   }
 
   @override
@@ -227,6 +252,8 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
                 }
 
                 final post = controller.posts[index];
+
+                _precacheAhead(context, controller.posts, index);
 
                 // A GlobalKey on every post is expensive and never released, so
                 // only the post that was requested for scrolling gets one.

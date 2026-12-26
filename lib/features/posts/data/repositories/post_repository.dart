@@ -12,7 +12,7 @@ class _SignedUrl {
 }
 
 class PostRepository {
-  static const int _maxConcurrentSigning = 6;
+  static const int _maxConcurrentSigning = 10;
   static const int _signedUrlSeconds = 60 * 60;
   static const int _maxCachedUrls = 600;
 

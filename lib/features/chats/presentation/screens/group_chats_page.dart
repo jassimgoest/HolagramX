@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:video_player/video_player.dart';
 
 import '../../../../core/theme/app_colors.dart';
-import '../../../../shared/utils/image_sizing.dart';
+import '../../../../shared/utils/media_info.dart';
+import '../../../../shared/widgets/image_viewer.dart';
+import '../../../../shared/widgets/video_viewer_page.dart';
+import '../widgets/chat_media_widgets.dart';
 import '../../data/repositories/group_chat_repository.dart';
 import '../../domain/entities/group_chat.dart';
 
@@ -776,64 +778,39 @@ class _GroupChatPageState extends State<GroupChatPage> {
 
   Widget _messageMedia(GroupChatMessage message) {
     final path = message.mediaPath;
-    if (path == null) return const SizedBox.shrink();
-    return FutureBuilder<String>(
-      future: _repository.getMediaUrl(path),
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Container(
-            width: 220,
-            height: 124,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceLight,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Center(
-              child: Icon(Icons.broken_image_outlined, color: AppColors.muted),
-            ),
-          );
-        }
-        if (!snapshot.hasData) {
-          return Container(
-            width: 220,
-            height: 165,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceLight,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Center(
-              child: CircularProgressIndicator(
-                color: AppColors.mint,
-                strokeWidth: 2,
-              ),
-            ),
-          );
-        }
-        if (message.messageType == 'video') {
-          return _GroupVideoPlayer(url: snapshot.data!);
-        }
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: Image.network(
-            snapshot.data!,
-            width: 220,
-            height: 165,
-            fit: BoxFit.cover,
-            cacheWidth: imageCacheWidth(context, 220),
-            filterQuality: FilterQuality.medium,
-            errorBuilder: (context, error, stackTrace) => const SizedBox(
-              width: 220,
-              height: 120,
-              child: Center(
-                child: Icon(
-                  Icons.broken_image_outlined,
-                  color: AppColors.muted,
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+    if (path == null || path.isEmpty) return const SizedBox.shrink();
+
+    final info = MediaNameInfo.parse(path);
+    const mediaWidth = 240.0;
+
+    if (message.messageType == 'video') {
+      return ChatVideoMessage(
+        width: mediaWidth,
+        thumbnailUrlFuture: info.hasThumbnail
+            ? _repository.getMediaUrl(MediaNameInfo.thumbnailPath(path))
+            : null,
+        aspectRatio: info.aspectRatio,
+        timeLabel: '',
+        isMe: message.isMe,
+        onPlay: () => VideoViewerPage.open(
+          context,
+          urlFuture: _repository.getMediaUrl(path),
+          title: widget.group.name,
+        ),
+      );
+    }
+
+    final heroTag = 'group-photo-${message.id}';
+
+    return ChatImageMessage(
+      width: mediaWidth,
+      urlFuture: _repository.getMediaUrl(path),
+      aspectRatio: info.aspectRatio,
+      heroTag: heroTag,
+      timeLabel: '',
+      isMe: message.isMe,
+      onOpen: (url) =>
+          showImageViewer(context, imageUrl: url, heroTag: heroTag),
     );
   }
 
@@ -1225,104 +1202,6 @@ class _GroupEmptyState extends StatelessWidget {
             ),
             ?action,
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _GroupVideoPlayer extends StatefulWidget {
-  final String url;
-  const _GroupVideoPlayer({required this.url});
-
-  @override
-  State<_GroupVideoPlayer> createState() => _GroupVideoPlayerState();
-}
-
-class _GroupVideoPlayerState extends State<_GroupVideoPlayer> {
-  late final VideoPlayerController _controller;
-  bool _failed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = VideoPlayerController.networkUrl(Uri.parse(widget.url))
-      ..initialize()
-          .then((_) {
-            if (mounted) setState(() {});
-          })
-          .catchError((_) {
-            if (mounted) setState(() => _failed = true);
-          });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_failed) {
-      return Container(
-        width: 220,
-        height: 124,
-        decoration: BoxDecoration(
-          color: AppColors.surfaceLight,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: const Center(
-          child: Icon(Icons.broken_image_outlined, color: AppColors.muted),
-        ),
-      );
-    }
-    if (!_controller.value.isInitialized) {
-      return Container(
-        width: 220,
-        height: 124,
-        decoration: BoxDecoration(
-          color: AppColors.surfaceLight,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: const Center(
-          child: CircularProgressIndicator(
-            color: AppColors.mint,
-            strokeWidth: 2,
-          ),
-        ),
-      );
-    }
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: SizedBox(
-        width: 220,
-        child: AspectRatio(
-          aspectRatio: _controller.value.aspectRatio,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              VideoPlayer(_controller),
-              IconButton.filled(
-                onPressed: () {
-                  setState(() {
-                    _controller.value.isPlaying
-                        ? _controller.pause()
-                        : _controller.play();
-                  });
-                },
-                style: IconButton.styleFrom(
-                  backgroundColor: Colors.black54,
-                  foregroundColor: AppColors.ivory,
-                ),
-                icon: Icon(
-                  _controller.value.isPlaying
-                      ? Icons.pause_rounded
-                      : Icons.play_arrow_rounded,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

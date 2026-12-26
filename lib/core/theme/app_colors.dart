@@ -35,6 +35,7 @@ class AppColors {
   static const Color error = Color(0xFFE57373);
   static const Color warning = Color(0xFFE8C477);
   static const Color info = Color(0xFF8DB9D6);
+  static const Color like = Color(0xFFFF6B81);
 
   // Effects
   static const Color overlay = Color(0x99000000);

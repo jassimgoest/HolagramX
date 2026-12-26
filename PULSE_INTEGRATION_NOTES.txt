@@ -1,0 +1,19 @@
+HolagramX Pulse integration notes
+
+What was merged:
+- Applied the files from HolagramX_Pulse_Update.zip over the base HolagramX project.
+- Kept the Pulse feature in lib/features/pulse as part of the real app.
+- Applied the PulseRepository cleanup fix for optional thumbnail deletion.
+- Kept the Pulse Supabase migration file for reference. You said you already ran it; do NOT run it again unless we verify the database state first.
+
+video_thumbnail:
+- The original project had video_thumbnail plugin source scattered through app root Android/iOS/lib folders, plus an old example app.
+- Moved the plugin implementation into third_party/video_thumbnail as a proper local Flutter plugin.
+- Kept the Dart SDK constraint compatible with Dart 3 and patched the Android Gradle file to avoid the old jcenter() call.
+- pubspec.yaml uses dependency_overrides -> path: third_party/video_thumbnail.
+- The old plugin example app and duplicate plugin root files were not included. They were not the HolagramX Pulse feature.
+
+Other:
+- Removed machine-specific local.properties and generated build/cache files from this share archive.
+- Added org.jetbrains.kotlin.android to android/app/build.gradle.kts because builtInKotlin=false is set in android/gradle.properties.
+- This archive has not been built on your Windows machine. Run flutter pub get and flutter run after extracting.

@@ -8,6 +8,7 @@ import '../../../posts/domain/entities/post.dart';
 import '../../../../shared/utils/image_sizing.dart';
 import '../../../posts/data/repositories/post_repository.dart';
 import '../../data/repositories/follow_list_repository.dart';
+import '../../../pulse/presentation/widgets/pulse_profile_section.dart';
 import 'follow_list_page.dart';
 
 class UserProfilePage extends StatefulWidget {
@@ -46,6 +47,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
 
   static const int _profilePageSize = 20;
   final ScrollController _profileScrollController = ScrollController();
+  bool _showPulse = false;
   DateTime? _loadMoreRetryAfter;
 
   String? errorMessage;
@@ -524,6 +526,13 @@ class _UserProfilePageState extends State<UserProfilePage> {
               ),
             ),
           ),
+          if (canViewPosts)
+            SliverToBoxAdapter(
+              child: _ContentSwitch(
+                showPulse: _showPulse,
+                onChanged: (value) => setState(() => _showPulse = value),
+              ),
+            ),
           if (isPrivateAccount && !canViewPosts)
             SliverFillRemaining(
               hasScrollBody: false,
@@ -559,6 +568,13 @@ class _UserProfilePageState extends State<UserProfilePage> {
                   ),
                 ),
               ),
+            )
+          else if (_showPulse)
+            PulseProfileSection(
+              key: ValueKey('pulse-${widget.userId}'),
+              userId: widget.userId,
+              chatController: widget.chatController,
+              sliver: true,
             )
           else if (posts.isEmpty)
             const SliverFillRemaining(
@@ -616,6 +632,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
               ),
             ),
           if (canViewPosts &&
+              !_showPulse &&
               posts.isNotEmpty &&
               (hasMorePosts || isLoadingMorePosts))
             SliverToBoxAdapter(
@@ -707,6 +724,71 @@ class _StatItem extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         child: content,
+      ),
+    );
+  }
+}
+
+/// Switch between a profile's photo posts and its Pulses.
+class _ContentSwitch extends StatelessWidget {
+  final bool showPulse;
+  final ValueChanged<bool> onChanged;
+
+  const _ContentSwitch({required this.showPulse, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _SwitchItem(
+            icon: Icons.grid_on_outlined,
+            selected: !showPulse,
+            onTap: () => onChanged(false),
+          ),
+        ),
+        Expanded(
+          child: _SwitchItem(
+            icon: Icons.bolt_rounded,
+            selected: showPulse,
+            onTap: () => onChanged(true),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SwitchItem extends StatelessWidget {
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SwitchItem({
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Icon(
+              icon,
+              color: selected ? AppColors.mint : AppColors.muted,
+            ),
+          ),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            height: 2,
+            color: selected ? AppColors.mint : AppColors.borderSoft,
+          ),
+        ],
       ),
     );
   }
