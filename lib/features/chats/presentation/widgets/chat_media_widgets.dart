@@ -15,10 +15,43 @@ double chatMediaAspect(double? aspect, {required double fallback}) {
   return (aspect ?? fallback).clamp(0.66, 1.6).toDouble();
 }
 
+/// Small "sent / seen" ticks: one grey tick while unread, two bright ticks
+/// once the other person has opened the chat.
+class MessageStatusTicks extends StatelessWidget {
+  final bool isRead;
+  final Color unreadColor;
+  final Color readColor;
+  final double size;
+
+  const MessageStatusTicks({
+    super.key,
+    required this.isRead,
+    required this.unreadColor,
+    required this.readColor,
+    this.size = 15,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      transitionBuilder: (child, animation) =>
+          ScaleTransition(scale: animation, child: child),
+      child: Icon(
+        isRead ? Icons.done_all_rounded : Icons.done_rounded,
+        key: ValueKey(isRead),
+        size: size,
+        color: isRead ? readColor : unreadColor,
+      ),
+    );
+  }
+}
+
 class _TimeChip extends StatelessWidget {
   final String label;
+  final bool? isRead;
 
-  const _TimeChip(this.label);
+  const _TimeChip(this.label, {this.isRead});
 
   @override
   Widget build(BuildContext context) {
@@ -34,13 +67,27 @@ class _TimeChip extends StatelessWidget {
             color: Colors.black.withValues(alpha: .48),
             borderRadius: BorderRadius.circular(10),
           ),
-          child: Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (isRead != null) ...[
+                const SizedBox(width: 4),
+                MessageStatusTicks(
+                  isRead: isRead!,
+                  unreadColor: Colors.white70,
+                  readColor: AppColors.mintLight,
+                  size: 14,
+                ),
+              ],
+            ],
           ),
         ),
       ),
@@ -110,6 +157,9 @@ class ChatImageMessage extends StatelessWidget {
   final bool isMe;
   final ValueChanged<String> onOpen;
 
+  /// null hides the ticks; false = sent, true = seen.
+  final bool? isRead;
+
   /// Overrides the default width (used where the message sits in a bubble).
   final double? width;
 
@@ -121,6 +171,7 @@ class ChatImageMessage extends StatelessWidget {
     required this.timeLabel,
     required this.isMe,
     required this.onOpen,
+    this.isRead,
     this.width,
   });
 
@@ -178,7 +229,7 @@ class ChatImageMessage extends StatelessWidget {
             );
           },
         ),
-        _TimeChip(timeLabel),
+        _TimeChip(timeLabel, isRead: isRead),
       ],
     );
   }
@@ -193,6 +244,7 @@ class ChatVideoMessage extends StatelessWidget {
   final bool isMe;
   final VoidCallback onPlay;
   final double? width;
+  final bool? isRead;
 
   const ChatVideoMessage({
     super.key,
@@ -202,6 +254,7 @@ class ChatVideoMessage extends StatelessWidget {
     required this.isMe,
     required this.onPlay,
     this.width,
+    this.isRead,
   });
 
   @override
@@ -271,7 +324,7 @@ class ChatVideoMessage extends StatelessWidget {
             child: Icon(Icons.videocam_rounded, color: Colors.white, size: 18),
           ),
         ),
-        _TimeChip(timeLabel),
+        _TimeChip(timeLabel, isRead: isRead),
       ],
     );
   }

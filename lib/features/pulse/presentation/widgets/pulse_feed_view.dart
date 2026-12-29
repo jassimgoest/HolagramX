@@ -6,6 +6,8 @@ import 'package:video_player/video_player.dart';
 
 import '../../../../shared/widgets/app_feedback.dart';
 import '../../../chats/presentation/controllers/chat_controller.dart';
+import '../../../comments/domain/entities/comment.dart';
+import '../../../comments/presentation/widgets/comments_sheet.dart';
 import '../../../profile/presentation/screens/user_profile_page.dart';
 import '../../data/repositories/pulse_repository.dart';
 import '../../domain/entities/pulse.dart';
@@ -336,6 +338,26 @@ class _PulseFeedViewState extends State<PulseFeedView>
     }
   }
 
+  Future<void> _openComments(Pulse pulse) async {
+    // Keep the video quiet while the comments are open.
+    _coveredByRoute = true;
+    _applyPlayback();
+
+    await showCommentsSheet(
+      context,
+      kind: CommentKind.pulse,
+      targetId: pulse.id,
+      ownerId: pulse.userId,
+      onCountChanged: (delta) =>
+          _controller.adjustCommentsCount(pulse.id, delta),
+    );
+
+    if (_disposed || !mounted) return;
+
+    _coveredByRoute = false;
+    _applyPlayback();
+  }
+
   Future<void> _openProfile(Pulse pulse) async {
     final me = Supabase.instance.client.auth.currentUser?.id;
     if (pulse.userId == me) return;
@@ -399,6 +421,7 @@ class _PulseFeedViewState extends State<PulseFeedView>
                   isMine: pulse.userId == me,
                   onTogglePause: _togglePause,
                   onLike: () => _like(pulse),
+                  onComments: () => _openComments(pulse),
                   onDoubleTapLike: () => _like(pulse, onlyIfNotLiked: true),
                   onOpenProfile: () => _openProfile(pulse),
                   onDelete: () => _delete(pulse),

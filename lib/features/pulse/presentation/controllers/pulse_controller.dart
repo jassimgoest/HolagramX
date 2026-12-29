@@ -76,6 +76,14 @@ class PulseController extends ChangeNotifier {
       pulses = page;
       hasMore = page.length == pageSize;
       hasLoaded = true;
+
+      // Get the first two videos' links ready before the player asks for
+      // them, so the first Pulse starts without an extra round trip.
+      for (final pulse in page.take(2)) {
+        _warmUp(pulse.videoPath);
+        final poster = pulse.thumbnailPath;
+        if (poster != null) _warmUp(poster);
+      }
     } catch (e) {
       if (_disposed || generation != _generation) return;
       errorMessage = e.toString();
@@ -86,6 +94,10 @@ class PulseController extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  void _warmUp(String path) {
+    repository.signedUrl(path).then<void>((_) {}, onError: (Object error) {});
   }
 
   Future<void> loadMore() async {
@@ -182,6 +194,18 @@ class PulseController extends ChangeNotifier {
     } finally {
       _likesInFlight.remove(pulse.id);
     }
+  }
+
+  /// Called by the comments sheet so the counter stays correct.
+  void adjustCommentsCount(String pulseId, int delta) {
+    final index = pulses.indexWhere((item) => item.id == pulseId);
+    if (index == -1) return;
+
+    final current = pulses[index];
+    pulses[index] = current.copyWith(
+      commentsCount: math.max(0, current.commentsCount + delta),
+    );
+    notifyListeners();
   }
 
   Future<void> deletePulse(Pulse pulse) async {

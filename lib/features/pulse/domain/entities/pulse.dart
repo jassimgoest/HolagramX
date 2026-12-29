@@ -12,6 +12,7 @@ class Pulse {
   final int? height;
   final DateTime createdAt;
   final int likesCount;
+  final int commentsCount;
   final bool isLiked;
 
   final String fullName;
@@ -29,6 +30,7 @@ class Pulse {
     this.width,
     this.height,
     this.likesCount = 0,
+    this.commentsCount = 0,
     this.isLiked = false,
     this.fullName = '',
     this.username = '',
@@ -58,6 +60,7 @@ class Pulse {
       height: (row['height'] as num?)?.toInt(),
       createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
       likesCount: (row['likes_count'] as num?)?.toInt() ?? 0,
+      commentsCount: (row['comments_count'] as num?)?.toInt() ?? 0,
       isLiked: row['is_liked'] as bool? ?? false,
       fullName: row['full_name'] as String? ?? '',
       username: row['username'] as String? ?? '',
@@ -65,7 +68,7 @@ class Pulse {
     );
   }
 
-  Pulse copyWith({int? likesCount, bool? isLiked}) {
+  Pulse copyWith({int? likesCount, int? commentsCount, bool? isLiked}) {
     return Pulse(
       id: id,
       userId: userId,
@@ -77,6 +80,7 @@ class Pulse {
       height: height,
       createdAt: createdAt,
       likesCount: likesCount ?? this.likesCount,
+      commentsCount: commentsCount ?? this.commentsCount,
       isLiked: isLiked ?? this.isLiked,
       fullName: fullName,
       username: username,

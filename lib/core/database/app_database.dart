@@ -1,3 +1,4 @@
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
@@ -80,29 +81,38 @@ class Posts extends Table {
 
 @DriftDatabase(tables: [Chats, Messages, UserProfiles, Posts])
 class AppDatabase extends _$AppDatabase {
-  AppDatabase() : super(driftDatabase(name: 'holagramx'));
+  AppDatabase()
+      : super(
+          driftDatabase(
+            name: 'holagramx',
+            web: DriftWebOptions(
+              sqlite3Wasm: Uri.parse('sqlite3.wasm'),
+              driftWorker: Uri.parse('drift_worker.js'),
+            ),
+          ),
+        );
 
   @override
   int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) async {
-      await m.createAll();
-    },
-    onUpgrade: (m, from, to) async {
-      if (from < 2) {
-        await m.createTable(userProfiles);
-      }
+        onCreate: (m) async {
+          await m.createAll();
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.createTable(userProfiles);
+          }
 
-      if (from < 3) {
-        await m.createTable(posts);
-      }
+          if (from < 3) {
+            await m.createTable(posts);
+          }
 
-      if (from < 4) {
-        await m.addColumn(messages, messages.messageType);
-        await m.addColumn(messages, messages.mediaPath);
-      }
-    },
-  );
+          if (from < 4) {
+            await m.addColumn(messages, messages.messageType);
+            await m.addColumn(messages, messages.mediaPath);
+          }
+        },
+      );
 }

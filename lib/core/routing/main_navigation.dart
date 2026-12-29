@@ -133,7 +133,21 @@ class _MainNavigationState extends State<MainNavigation> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(index: selectedIndex, children: _buildPages()),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: AnimatedBuilder(
+        animation: chatController,
+        builder: (context, child) => _buildNavigationBar(),
+      ),
+    );
+  }
+
+  Widget _buildNavigationBar() {
+    final unread = chatController.totalUnread;
+
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.borderSoft)),
+      ),
+      child: NavigationBar(
         selectedIndex: selectedIndex,
         onDestinationSelected: (index) {
           if (index == selectedIndex) return;
@@ -148,39 +162,58 @@ class _MainNavigationState extends State<MainNavigation> {
         elevation: 0,
         height: 68,
         labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
             label: 'Home',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.bolt_outlined),
             selectedIcon: Icon(Icons.bolt_rounded),
             label: 'Pulse',
           ),
           NavigationDestination(
-            icon: Icon(Icons.chat_bubble_outline),
-            selectedIcon: Icon(Icons.chat_bubble),
-            label: 'Messages',
+            icon: _MessagesIcon(unread: unread, selected: false),
+            selectedIcon: _MessagesIcon(unread: unread, selected: true),
+            label: unread > 0 ? 'Messages ($unread)' : 'Messages',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.add_box_outlined),
             selectedIcon: Icon(Icons.add_box),
             label: 'Create',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.explore_outlined),
             selectedIcon: Icon(Icons.explore),
             label: 'Explore',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.person_outline),
             selectedIcon: Icon(Icons.person),
             label: 'Profile',
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Messages icon with a red-dot style counter while there are unread chats.
+class _MessagesIcon extends StatelessWidget {
+  final int unread;
+  final bool selected;
+
+  const _MessagesIcon({required this.unread, required this.selected});
+
+  @override
+  Widget build(BuildContext context) {
+    return Badge(
+      isLabelVisible: unread > 0,
+      backgroundColor: AppColors.like,
+      textColor: Colors.white,
+      label: Text(unread > 99 ? '99+' : '$unread'),
+      child: Icon(selected ? Icons.chat_bubble : Icons.chat_bubble_outline),
     );
   }
 }

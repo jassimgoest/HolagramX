@@ -19,6 +19,7 @@ class PulseVideoItem extends StatefulWidget {
   final bool isMine;
   final VoidCallback onTogglePause;
   final VoidCallback onLike;
+  final VoidCallback onComments;
   final VoidCallback onDoubleTapLike;
   final VoidCallback onOpenProfile;
   final VoidCallback onDelete;
@@ -34,6 +35,7 @@ class PulseVideoItem extends StatefulWidget {
     required this.isMine,
     required this.onTogglePause,
     required this.onLike,
+    required this.onComments,
     required this.onDoubleTapLike,
     required this.onOpenProfile,
     required this.onDelete,
@@ -393,6 +395,14 @@ class _PulseVideoItemState extends State<PulseVideoItem>
           color: pulse.isLiked ? AppColors.like : Colors.white,
           label: pulse.likesCount > 0 ? _compactCount(pulse.likesCount) : null,
           onTap: widget.onLike,
+        ),
+        const SizedBox(height: 18),
+        _ActionButton(
+          icon: Icons.mode_comment_outlined,
+          label: pulse.commentsCount > 0
+              ? _compactCount(pulse.commentsCount)
+              : null,
+          onTap: widget.onComments,
         ),
         const SizedBox(height: 18),
         ValueListenableBuilder<bool>(

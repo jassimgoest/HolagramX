@@ -221,11 +221,23 @@ class _ChatsPageState extends State<ChatsPage> {
         ? contact.lastMessage
         : '@${contact.username}';
 
+    // Someone wrote to me and I have not opened the chat yet.
+    final hasUnread = !searchResult && contact.unreadCount > 0;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
       child: Material(
-        color: AppColors.surface.withValues(alpha: .72),
-        borderRadius: BorderRadius.circular(18),
+        color: hasUnread
+            ? AppColors.surfaceLight
+            : AppColors.surface.withValues(alpha: .72),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(
+            color: hasUnread
+                ? AppColors.mint.withValues(alpha: .5)
+                : Colors.transparent,
+          ),
+        ),
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: isOpening ? null : () => _openContact(contact),
@@ -239,23 +251,45 @@ class _ChatsPageState extends State<ChatsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        contact.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppColors.ivory,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                        ),
+                      Row(
+                        children: [
+                          if (hasUnread) ...[
+                            Container(
+                              width: 9,
+                              height: 9,
+                              decoration: const BoxDecoration(
+                                color: AppColors.mint,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                          ],
+                          Flexible(
+                            child: Text(
+                              contact.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.ivory,
+                                fontWeight: hasUnread
+                                    ? FontWeight.w900
+                                    : FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 5),
                       Text(
                         preview,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppColors.muted,
+                        style: TextStyle(
+                          color: hasUnread ? AppColors.ivory : AppColors.muted,
+                          fontWeight: hasUnread
+                              ? FontWeight.w600
+                              : FontWeight.w400,
                           fontSize: 12,
                         ),
                       ),
@@ -285,8 +319,13 @@ class _ChatsPageState extends State<ChatsPage> {
                     children: [
                       Text(
                         _formatTime(context, contact.lastMessageAt),
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
+                        style: TextStyle(
+                          color: hasUnread
+                              ? AppColors.mint
+                              : AppColors.textSecondary,
+                          fontWeight: hasUnread
+                              ? FontWeight.w700
+                              : FontWeight.w400,
                           fontSize: 10,
                         ),
                       ),

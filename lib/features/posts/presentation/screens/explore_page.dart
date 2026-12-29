@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/utils/image_sizing.dart';
+import '../widgets/post_image.dart';
 import '../../../chats/domain/entities/chat_contact.dart';
 import '../../../chats/presentation/controllers/chat_controller.dart';
 import '../../../posts/domain/entities/post.dart';
@@ -282,16 +283,14 @@ class _ExplorePageState extends State<ExplorePage> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (post.mediaUrl.isNotEmpty)
-                  Image.network(
-                    post.mediaUrl,
+                if (post.mediaPath.isNotEmpty)
+                  PostImage(
+                    mediaPath: post.mediaPath,
                     fit: BoxFit.cover,
                     cacheWidth: imageCacheWidth(
                       context,
                       gridCellWidth(context),
                     ),
-                    filterQuality: FilterQuality.medium,
-                    errorBuilder: (_, _, _) => _postFallback(),
                   )
                 else
                   _postFallback(),

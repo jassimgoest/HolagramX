@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -11,9 +12,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/utils/image_sizing.dart';
+import '../../../../shared/widgets/motion.dart';
 import '../../../chats/presentation/controllers/chat_controller.dart';
 import '../../../posts/data/repositories/post_repository.dart';
 import '../../../posts/domain/entities/post.dart';
+import '../../../posts/presentation/widgets/post_image.dart';
 import '../../../pulse/presentation/widgets/pulse_profile_section.dart';
 import '../../data/repositories/follow_list_repository.dart';
 import 'follow_list_page.dart';
@@ -54,6 +57,8 @@ class _ProfilePageState extends State<ProfilePage>
 
   bool isLoading = true;
   bool isRefreshing = false;
+  bool isLoadingPosts = true;
+  String? postsError;
   bool isUploadingAvatar = false;
   bool isPrivateAccount = false;
 
@@ -82,6 +87,29 @@ class _ProfilePageState extends State<ProfilePage>
       if (mounted) setState(() => isLoading = false);
       return;
     }
+
+    // Start the posts + counters right away: they no longer wait for the
+    // profile details, so the grid appears as soon as the data arrives.
+    final remoteFuture = loadRemoteData();
+    unawaited(
+      remoteFuture.then<void>(
+        (_) {
+          if (!mounted) return;
+          setState(() {
+            isLoadingPosts = false;
+            postsError = null;
+          });
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          debugPrint('Load profile posts error: $error');
+          if (!mounted) return;
+          setState(() {
+            isLoadingPosts = false;
+            postsError = error.toString();
+          });
+        },
+      ),
+    );
 
     try {
       // Keep local data as a fallback.
@@ -116,8 +144,6 @@ class _ProfilePageState extends State<ProfilePage>
           avatarUrl = onlineAvatar;
         }
       }
-
-      await loadRemoteData();
     } catch (e) {
       debugPrint('Load profile error: $e');
     }
@@ -127,11 +153,30 @@ class _ProfilePageState extends State<ProfilePage>
     }
   }
 
+  Future<void> retryPosts() async {
+    setState(() {
+      isLoadingPosts = true;
+      postsError = null;
+    });
+
+    try {
+      await loadRemoteData();
+      if (!mounted) return;
+      setState(() => isLoadingPosts = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        isLoadingPosts = false;
+        postsError = e.toString();
+      });
+    }
+  }
+
   Future<void> loadRemoteData() async {
     if (userId == null) return;
 
     final results = await Future.wait<dynamic>([
-      _postRepository.fetchPosts(userId: userId, limit: 1000),
+      _postRepository.fetchPosts(userId: userId, limit: 200),
       _supabase.rpc('get_profile_stats', params: {'p_profile_id': userId}),
     ]);
 
@@ -150,7 +195,7 @@ class _ProfilePageState extends State<ProfilePage>
             'id': post.id,
             'caption': post.caption,
             'media_type': post.mediaType,
-            'media_url': post.mediaUrl,
+            'media_path': post.mediaPath,
             'created_at': post.createdAt.toIso8601String(),
           };
         })
@@ -467,7 +512,7 @@ class _ProfilePageState extends State<ProfilePage>
     }
 
     final mediaType = (post['media_type'] ?? 'image').toString();
-    final mediaUrl = (post['media_url'] ?? '').toString();
+    final mediaPath = (post['media_path'] ?? '').toString();
     final caption = (post['caption'] ?? '').toString();
 
     showDialog(
@@ -520,19 +565,17 @@ class _ProfilePageState extends State<ProfilePage>
                       ),
                     ),
                   )
-                else if (mediaUrl.isNotEmpty)
-                  Image.network(
-                    mediaUrl,
+                else if (mediaPath.isNotEmpty)
+                  PostImage(
+                    mediaPath: mediaPath,
                     width: double.infinity,
+                    height: 340,
                     fit: BoxFit.contain,
                     cacheWidth: imageCacheWidth(
                       context,
                       MediaQuery.sizeOf(context).width,
                     ),
                     filterQuality: FilterQuality.high,
-                    errorBuilder: (context, error, stackTrace) {
-                      return brokenMedia();
-                    },
                   )
                 else
                   brokenMedia(),
@@ -714,6 +757,37 @@ class _ProfilePageState extends State<ProfilePage>
   }
 
   Widget buildPostGrid(List<Map<String, dynamic>> filteredPosts) {
+    if (isLoadingPosts && filteredPosts.isEmpty) {
+      return GridView.builder(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(3),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          crossAxisSpacing: 3,
+          mainAxisSpacing: 3,
+        ),
+        itemCount: 9,
+        itemBuilder: (context, index) => const PulseBox(radius: 4),
+      );
+    }
+
+    if (postsError != null && filteredPosts.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off_rounded, color: AppColors.muted),
+            const SizedBox(height: 10),
+            const Text(
+              'Could not load posts',
+              style: TextStyle(color: AppColors.muted),
+            ),
+            TextButton(onPressed: retryPosts, child: const Text('Try again')),
+          ],
+        ),
+      );
+    }
+
     if (filteredPosts.isEmpty) {
       return emptyContent(Icons.photo_library_outlined, 'No Posts Yet');
     }
@@ -729,7 +803,7 @@ class _ProfilePageState extends State<ProfilePage>
       itemBuilder: (context, index) {
         final post = filteredPosts[index];
         final mediaType = (post['media_type'] ?? 'image').toString();
-        final mediaUrl = (post['media_url'] ?? '').toString();
+        final mediaPath = (post['media_path'] ?? '').toString();
 
         return GestureDetector(
           onTap: () => openPost(post),
@@ -745,21 +819,11 @@ class _ProfilePageState extends State<ProfilePage>
                     size: 35,
                   ),
                 )
-              else if (mediaUrl.isNotEmpty)
-                Image.network(
-                  mediaUrl,
+              else if (mediaPath.isNotEmpty)
+                PostImage(
+                  mediaPath: mediaPath,
                   fit: BoxFit.cover,
                   cacheWidth: imageCacheWidth(context, gridCellWidth(context)),
-                  filterQuality: FilterQuality.medium,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      color: AppColors.surfaceLight,
-                      child: const Icon(
-                        Icons.broken_image_outlined,
-                        color: AppColors.muted,
-                      ),
-                    );
-                  },
                 )
               else
                 Container(
