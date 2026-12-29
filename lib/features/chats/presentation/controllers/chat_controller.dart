@@ -39,7 +39,16 @@ class ChatController extends ChangeNotifier {
   bool _disposed = false;
   String? errorMessage;
 
+  // The conversation whose screen is open right now. Messages that arrive
+  // there are marked as read at once instead of adding to the unread badge.
+  String? _activeConversationId;
+  Timer? _markReadTimer;
+
   List<ChatContact> get contacts => List.unmodifiable(_contacts);
+
+  /// Unread messages in all conversations (shown on the Messages tab).
+  int get totalUnread =>
+      _contacts.fold<int>(0, (sum, contact) => sum + contact.unreadCount);
 
   List<ChatMessage> messagesFor(String conversationId) {
     return UnmodifiableListView(
@@ -90,11 +99,53 @@ class ChatController extends ChangeNotifier {
   Future<void> refreshContacts() async {
     final freshContacts = await repository.getContacts();
     if (_disposed) return;
+    final active = _activeConversationId;
+
     _contacts
       ..clear()
-      ..addAll(freshContacts);
+      ..addAll(
+        active == null
+            ? freshContacts
+            : freshContacts.map(
+                (contact) => contact.conversationId == active
+                    ? contact.copyWith(unreadCount: 0)
+                    : contact,
+              ),
+      );
     _sortContacts();
     notifyListeners();
+  }
+
+  /// Call when a chat screen opens: the chat becomes "active" and everything
+  /// the other person sent is marked as read.
+  void enterConversation(String conversationId) {
+    _activeConversationId = conversationId;
+    unawaited(markConversationRead(conversationId));
+  }
+
+  void leaveConversation(String conversationId) {
+    if (_activeConversationId == conversationId) _activeConversationId = null;
+  }
+
+  Future<void> markConversationRead(String conversationId) async {
+    final index = _contacts.indexWhere(
+      (contact) => contact.conversationId == conversationId,
+    );
+
+    if (index != -1 && _contacts[index].unreadCount != 0) {
+      _contacts[index] = _contacts[index].copyWith(unreadCount: 0);
+      if (!_disposed) notifyListeners();
+    }
+
+    await repository.markConversationRead(conversationId);
+  }
+
+  void _scheduleMarkRead(String conversationId) {
+    _markReadTimer?.cancel();
+    _markReadTimer = Timer(const Duration(milliseconds: 350), () {
+      if (_disposed) return;
+      unawaited(repository.markConversationRead(conversationId));
+    });
   }
 
   Future<List<ChatContact>> searchUsers(String query) {
@@ -213,6 +264,14 @@ class ChatController extends ChangeNotifier {
           },
         )
         .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'messages',
+          callback: (payload) {
+            _handleMessageUpdated(payload.newRecord);
+          },
+        )
+        .onPostgresChanges(
           event: PostgresChangeEvent.delete,
           schema: 'public',
           table: 'messages',
@@ -294,6 +353,9 @@ class ChatController extends ChangeNotifier {
         mediaPath: row['media_path'] as String?,
       );
 
+      final isIncoming = senderId != userId;
+      final isActiveChat = conversationId == _activeConversationId;
+
       // Keep timeline messages only for chats the user has opened. The inbox
       // realtime channel receives events for every conversation; caching all
       // of them here would grow memory use indefinitely in the background.
@@ -321,15 +383,28 @@ class ChatController extends ChangeNotifier {
             : content;
 
         contactChanged = _upsertContact(
-          old.copyWith(lastMessage: preview, lastMessageAt: createdAt),
+          old.copyWith(
+            lastMessage: preview,
+            lastMessageAt: createdAt,
+            unreadCount: isIncoming && !isActiveChat
+                ? old.unreadCount + 1
+                : old.unreadCount,
+          ),
         );
       } else {
         final contact = await repository.getContactForConversation(
           conversationId,
         );
         if (_disposed) return;
-        if (contact != null) contactChanged = _upsertContact(contact);
+        if (contact != null) {
+          contactChanged = _upsertContact(
+            isActiveChat ? contact.copyWith(unreadCount: 0) : contact,
+          );
+        }
       }
+
+      // The other person is looking at this chat right now: they have seen it.
+      if (isIncoming && isActiveChat) _scheduleMarkRead(conversationId);
 
       if (messageAdded) _notifyMessagesChanged(conversationId);
       if (!_disposed && (messageAdded || contactChanged)) {
@@ -338,6 +413,30 @@ class ChatController extends ChangeNotifier {
     } catch (e) {
       debugPrint('Inbox realtime error: $e');
     }
+  }
+
+  /// The other person read my messages (read_at was set by the database).
+  void _handleMessageUpdated(Map<String, dynamic> row) {
+    if (_disposed) return;
+
+    final messageId = row['id'] as String?;
+    final conversationId = row['conversation_id'] as String?;
+    final readAtValue = row['read_at'] as String?;
+
+    if (messageId == null || conversationId == null || readAtValue == null) {
+      return;
+    }
+
+    final list = _messages[conversationId];
+    if (list == null) return;
+
+    final index = list.indexWhere((message) => message.id == messageId);
+    if (index == -1 || list[index].isRead) return;
+
+    list[index] = list[index].copyWith(
+      readAt: DateTime.parse(readAtValue).toLocal(),
+    );
+    _notifyMessagesChanged(conversationId);
   }
 
   void _handleDeletedMessage(Map<String, dynamic> row) {
@@ -414,6 +513,7 @@ class ChatController extends ChangeNotifier {
     final changed =
         old.lastMessage != newestContact.lastMessage ||
         old.lastMessageAt != newestContact.lastMessageAt ||
+        old.unreadCount != newestContact.unreadCount ||
         old.name != newestContact.name ||
         old.username != newestContact.username ||
         old.avatarUrl != newestContact.avatarUrl;
@@ -521,6 +621,7 @@ class ChatController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _markReadTimer?.cancel();
     _disposed = true;
     if (_inboxChannel != null) {
       repository.client.removeChannel(_inboxChannel!);

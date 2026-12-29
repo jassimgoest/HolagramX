@@ -16,6 +16,9 @@ class ChatRepository {
 
   static const String mediaBucket = 'chat-media';
 
+  // Turns false when the database has no read_at column yet.
+  static bool _hasReadColumn = true;
+
   String get currentUserId {
     final user = client.auth.currentUser;
     if (user == null) {
@@ -30,8 +33,45 @@ class ChatRepository {
     }
   }
 
+  /// Unread messages per conversation. Returns an empty map when the
+  /// database does not have the read-state functions yet, so the app keeps
+  /// working until the migration is applied.
+  Future<Map<String, int>> getUnreadCounts() async {
+    try {
+      final rows = await client.rpc('get_unread_counts');
+
+      return {
+        for (final raw in rows as List)
+          (raw as Map)['conversation_id'] as String:
+              (raw['unread_count'] as num?)?.toInt() ?? 0,
+      };
+    } catch (e) {
+      debugPrint('Unread counts are not available: $e');
+      return const {};
+    }
+  }
+
+  /// Marks everything the other person sent in this chat as read.
+  Future<void> markConversationRead(String conversationId) async {
+    try {
+      await client.rpc(
+        'mark_conversation_read',
+        params: {'p_conversation_id': conversationId},
+      );
+    } catch (e) {
+      debugPrint('Could not mark the conversation as read: $e');
+    }
+  }
+
   Future<List<ChatContact>> getContacts() async {
-    final rows = await client.rpc('get_direct_chat_inbox');
+    final results = await Future.wait<dynamic>([
+      client.rpc('get_direct_chat_inbox'),
+      getUnreadCounts(),
+    ]);
+
+    final rows = results[0];
+    final unread = results[1] as Map<String, int>;
+
     return (rows as List)
         .map<ChatContact>((raw) {
           final row = Map<String, dynamic>.from(raw);
@@ -57,6 +97,7 @@ class ChatRepository {
             lastMessage: lastMessage,
             lastMessageAt: DateTime.parse(row['last_message_at'] as String)
                 .toLocal(),
+            unreadCount: unread[row['conversation_id'] as String] ?? 0,
           );
         })
         .toList(growable: false);
@@ -204,7 +245,7 @@ class ChatRepository {
       lastMessageAt: latest != null
           ? DateTime.parse(latest['created_at'] as String).toLocal()
           : DateTime.parse(conversation['created_at'] as String).toLocal(),
-      unreadCount: 0,
+      unreadCount: (await getUnreadCounts())[conversationId] ?? 0,
     );
   }
 
@@ -217,24 +258,44 @@ class ChatRepository {
   }) async {
     final userId = currentUserId;
 
-    var query = client
-        .from('messages')
-        .select(
-          'id, conversation_id, sender_id, content, message_type, media_path, created_at',
-        )
-        .eq('conversation_id', conversationId);
+    Future<List<Map<String, dynamic>>> run(String columns) async {
+      var query = client
+          .from('messages')
+          .select(columns)
+          .eq('conversation_id', conversationId);
 
-    if (beforeMessage != null) {
-      final timestamp = beforeMessage.createdAt.toUtc().toIso8601String();
-      query = query.or(
-        'created_at.lt.$timestamp,and(created_at.eq.$timestamp,id.lt.${beforeMessage.id})',
-      );
+      if (beforeMessage != null) {
+        final timestamp = beforeMessage.createdAt.toUtc().toIso8601String();
+        query = query.or(
+          'created_at.lt.$timestamp,and(created_at.eq.$timestamp,id.lt.${beforeMessage.id})',
+        );
+      }
+
+      final result = await query
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
+          .limit(limit);
+
+      return List<Map<String, dynamic>>.from(result);
     }
 
-    final rows = await query
-        .order('created_at', ascending: false)
-        .order('id', ascending: false)
-        .limit(limit);
+    const baseColumns =
+        'id, conversation_id, sender_id, content, message_type, media_path, created_at';
+
+    List<Map<String, dynamic>> rows;
+
+    if (_hasReadColumn) {
+      try {
+        rows = await run('$baseColumns, read_at');
+      } on PostgrestException catch (e) {
+        // 42703 = the read_at column does not exist yet (migration pending).
+        if (e.code != '42703') rethrow;
+        _hasReadColumn = false;
+        rows = await run(baseColumns);
+      }
+    } else {
+      rows = await run(baseColumns);
+    }
 
     final messages = rows.map<ChatMessage>((row) {
       final senderId = row['sender_id'] as String;
@@ -248,6 +309,9 @@ class ChatRepository {
         createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
         messageType: row['message_type'] as String? ?? 'text',
         mediaPath: row['media_path'] as String?,
+        readAt: row['read_at'] == null
+            ? null
+            : DateTime.parse(row['read_at'] as String).toLocal(),
       );
     }).toList();
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
+
 import 'package:flutter/cupertino.dart';
 
 class AppTheme {
@@ -168,6 +169,52 @@ class AppTheme {
         color: AppColors.borderSoft,
         thickness: 1,
         space: 1,
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? AppColors.backgroundDeep
+              : AppColors.muted,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? AppColors.mint
+              : AppColors.surfaceLight,
+        ),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: AppColors.surfaceLight,
+        selectedColor: AppColors.mint,
+        side: const BorderSide(color: AppColors.borderSoft),
+        labelStyle: const TextStyle(color: AppColors.ivory),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      listTileTheme: const ListTileThemeData(
+        iconColor: AppColors.mint,
+        textColor: AppColors.ivory,
+        contentPadding: EdgeInsets.symmetric(horizontal: 16),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: AppColors.surfaceElevated,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        textStyle: const TextStyle(color: AppColors.ivory, fontSize: 12),
+      ),
+      sliderTheme: const SliderThemeData(
+        activeTrackColor: AppColors.mint,
+        inactiveTrackColor: AppColors.surfaceLight,
+        thumbColor: AppColors.mint,
+      ),
+      badgeTheme: const BadgeThemeData(
+        backgroundColor: AppColors.like,
+        textColor: Colors.white,
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          highlightColor: AppColors.mint.withValues(alpha: .12),
+        ),
       ),
       textSelectionTheme: const TextSelectionThemeData(
         cursorColor: AppColors.mint,

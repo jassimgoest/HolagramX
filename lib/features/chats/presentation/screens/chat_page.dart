@@ -36,6 +36,10 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     scrollController.addListener(_onScroll);
 
+    // This chat is on screen: whatever arrives is read, and the unread badge
+    // for it is cleared.
+    widget.controller.enterConversation(conversationId);
+
     // The first page is fetched before ChatPage is pushed. Start at the latest
     // message after the first layout has established the list dimensions.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -278,6 +282,7 @@ class _ChatPageState extends State<ChatPage> {
       heroTag: heroTag,
       timeLabel: TimeOfDay.fromDateTime(message.createdAt).format(context),
       isMe: message.isMe,
+      isRead: message.isMe ? message.isRead : null,
       onOpen: (url) => _openImageViewer(imageUrl: url, heroTag: heroTag),
     );
   }
@@ -357,6 +362,7 @@ class _ChatPageState extends State<ChatPage> {
       aspectRatio: info.aspectRatio,
       timeLabel: TimeOfDay.fromDateTime(message.createdAt).format(context),
       isMe: message.isMe,
+      isRead: message.isMe ? message.isRead : null,
       onPlay: () => VideoViewerPage.open(
         context,
         urlFuture: widget.controller.getMediaUrl(path),
@@ -482,14 +488,29 @@ class _ChatPageState extends State<ChatPage> {
                   right: isMedia ? 5 : 0,
                   bottom: isMedia ? 2 : 0,
                 ),
-                child: Text(
-                  TimeOfDay.fromDateTime(message.createdAt).format(context),
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: message.isMe
-                        ? AppColors.background.withValues(alpha: .72)
-                        : AppColors.muted,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      TimeOfDay.fromDateTime(message.createdAt).format(context),
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: message.isMe
+                            ? AppColors.background.withValues(alpha: .72)
+                            : AppColors.muted,
+                      ),
+                    ),
+                    if (message.isMe) ...[
+                      const SizedBox(width: 4),
+                      MessageStatusTicks(
+                        isRead: message.isRead,
+                        unreadColor: AppColors.backgroundDeep.withValues(
+                          alpha: .5,
+                        ),
+                        readColor: AppColors.backgroundDeep,
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ],
@@ -501,6 +522,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    widget.controller.leaveConversation(conversationId);
     scrollController.removeListener(_onScroll);
     messageController.dispose();
     scrollController.dispose();

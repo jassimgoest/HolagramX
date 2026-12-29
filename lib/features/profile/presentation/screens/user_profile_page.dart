@@ -7,6 +7,7 @@ import '../../../chats/presentation/screens/chat_page.dart';
 import '../../../posts/domain/entities/post.dart';
 import '../../../../shared/utils/image_sizing.dart';
 import '../../../posts/data/repositories/post_repository.dart';
+import '../../../posts/presentation/widgets/post_image.dart';
 import '../../data/repositories/follow_list_repository.dart';
 import '../../../pulse/presentation/widgets/pulse_profile_section.dart';
 import 'follow_list_page.dart';
@@ -152,6 +153,13 @@ class _UserProfilePageState extends State<UserProfilePage> {
           params: {'p_profile_id': widget.userId},
         ),
         postRepository.hasPendingFollowRequest(widget.userId),
+        // Requested at the same time: the server's row level security only
+        // returns posts this viewer is allowed to see, so there is no need to
+        // wait for the privacy answers first.
+        postRepository.fetchPosts(
+          userId: widget.userId,
+          limit: _profilePageSize,
+        ),
       ]);
 
       final profileData = Map<String, dynamic>.from(results[0] as Map);
@@ -164,12 +172,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
       final pendingRequest = results[3] as bool? ?? false;
       final mayViewPosts = !privateAccount || canViewPrivatePosts;
 
-      final userPosts = mayViewPosts
-          ? await postRepository.fetchPosts(
-              userId: widget.userId,
-              limit: _profilePageSize,
-            )
-          : <Post>[];
+      final userPosts = mayViewPosts ? results[4] as List<Post> : <Post>[];
 
       final followingState = stats['is_following'] as bool? ?? false;
       final nextFollowersCount =
@@ -598,21 +601,14 @@ class _UserProfilePageState extends State<UserProfilePage> {
                     child: Container(
                       color: AppColors.surface,
                       child:
-                          post.mediaType == 'image' && post.mediaUrl.isNotEmpty
-                          ? Image.network(
-                              post.mediaUrl,
+                          post.mediaType == 'image' && post.mediaPath.isNotEmpty
+                          ? PostImage(
+                              mediaPath: post.mediaPath,
                               fit: BoxFit.cover,
                               cacheWidth: imageCacheWidth(
                                 context,
                                 gridCellWidth(context),
                               ),
-                              filterQuality: FilterQuality.medium,
-                              errorBuilder: (context, error, stackTrace) {
-                                return const Icon(
-                                  Icons.broken_image_outlined,
-                                  color: AppColors.muted,
-                                );
-                              },
                             )
                           : const Center(
                               child: Icon(
@@ -658,9 +654,11 @@ class _UserProfilePageState extends State<UserProfilePage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (post.mediaType == 'image' && post.mediaUrl.isNotEmpty)
-              Image.network(
-                post.mediaUrl,
+            if (post.mediaType == 'image' && post.mediaPath.isNotEmpty)
+              PostImage(
+                mediaPath: post.mediaPath,
+                width: double.infinity,
+                height: 340,
                 fit: BoxFit.contain,
                 cacheWidth: imageCacheWidth(
                   context,

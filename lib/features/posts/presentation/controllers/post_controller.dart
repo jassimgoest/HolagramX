@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import '../../domain/entities/post.dart';
@@ -237,6 +239,19 @@ class PostController extends ChangeNotifier {
     super.dispose();
   }
 
+  /// Called by the comments sheet so the count on the card stays correct.
+  void adjustCommentsCount(String postId, int delta) {
+    final index = posts.indexWhere((item) => item.id == postId);
+    if (index == -1) return;
+
+    final current = posts[index];
+    posts[index] = _copyPost(
+      current,
+      commentsCount: math.max(0, current.commentsCount + delta),
+    );
+    if (!_disposed) notifyListeners();
+  }
+
   Post _copyPost(
     Post post, {
     bool? isLiked,
@@ -244,6 +259,7 @@ class PostController extends ChangeNotifier {
     bool? isFollowing,
     bool? isFollowRequested,
     int? followersCount,
+    int? commentsCount,
   }) {
     return Post(
       id: post.id,
@@ -254,6 +270,7 @@ class PostController extends ChangeNotifier {
       createdAt: post.createdAt,
       likesCount: likesCount ?? post.likesCount,
       followersCount: followersCount ?? post.followersCount,
+      commentsCount: commentsCount ?? post.commentsCount,
       mediaUrl: post.mediaUrl,
       fullName: post.fullName,
       username: post.username,

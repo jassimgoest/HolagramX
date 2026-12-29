@@ -3,22 +3,9 @@ import 'dart:io';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/entities/post.dart';
-
-class _SignedUrl {
-  final String url;
-  final DateTime reuseUntil;
-
-  const _SignedUrl(this.url, this.reuseUntil);
-}
+import 'post_media_urls.dart';
 
 class PostRepository {
-  static const int _maxConcurrentSigning = 10;
-  static const int _signedUrlSeconds = 60 * 60;
-  static const int _maxCachedUrls = 600;
-
-  // Shared by every PostRepository instance (feed, profile, explore).
-  static final Map<String, _SignedUrl> _signedUrlCache = {};
-
   final SupabaseClient client = Supabase.instance.client;
 
   String get currentUserId {
@@ -94,30 +81,22 @@ class PostRepository {
 
     final rows = List<Map<String, dynamic>>.from(response as List);
 
-    // Sign media in small batches: a profile can contain up to 1,000 posts and
-    // firing that many requests at once freezes the app and the network.
-    final posts = <Post>[];
-    for (var i = 0; i < rows.length; i += _maxConcurrentSigning) {
-      final batch = rows.skip(i).take(_maxConcurrentSigning);
-      posts.addAll(await Future.wait(batch.map(_postFromRow)));
-    }
-
-    return posts;
+    // No signing here: the list is returned right away and every picture asks
+    // for its own signed link (PostMediaUrls) when it is drawn.
+    return rows.map(_postFromRow).toList(growable: false);
   }
 
-  Future<Post> _postFromRow(Map<String, dynamic> row) async {
-    final mediaPath = row['media_path'] as String;
-
+  Post _postFromRow(Map<String, dynamic> row) {
     return Post(
       id: row['id'] as String,
       userId: row['user_id'] as String,
       caption: row['caption'] as String? ?? '',
-      mediaPath: mediaPath,
+      mediaPath: row['media_path'] as String? ?? '',
       mediaType: row['media_type'] as String? ?? 'image',
       createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
       likesCount: (row['likes_count'] as num?)?.toInt() ?? 0,
       followersCount: (row['followers_count'] as num?)?.toInt() ?? 0,
-      mediaUrl: await _signedMediaUrl(mediaPath),
+      commentsCount: (row['comments_count'] as num?)?.toInt() ?? 0,
       fullName: row['full_name'] as String? ?? '',
       username: row['username'] as String? ?? '',
       avatarUrl: row['avatar_url'] as String?,
@@ -126,41 +105,9 @@ class PostRepository {
     );
   }
 
-  /// post-media is a private bucket; signed URLs are issued only after
-  /// Storage RLS confirms that the current user may access this media.
-  ///
-  /// URLs are reused for a while so a refresh does not request new ones and
-  /// Flutter's image cache keeps recognising (and not re-downloading) images.
-  /// A post whose media cannot be signed is still returned, without a URL.
-  Future<String> _signedMediaUrl(String mediaPath) async {
-    final cacheKey = '${client.auth.currentUser?.id ?? ''}|$mediaPath';
-    final now = DateTime.now();
-
-    final cached = _signedUrlCache[cacheKey];
-    if (cached != null && now.isBefore(cached.reuseUntil)) return cached.url;
-
-    try {
-      final url = await client.storage
-          .from('post-media')
-          .createSignedUrl(mediaPath, _signedUrlSeconds);
-
-      if (_signedUrlCache.length >= _maxCachedUrls) {
-        _signedUrlCache.removeWhere(
-          (_, value) => !now.isBefore(value.reuseUntil),
-        );
-        if (_signedUrlCache.length >= _maxCachedUrls) _signedUrlCache.clear();
-      }
-
-      _signedUrlCache[cacheKey] = _SignedUrl(
-        url,
-        now.add(const Duration(minutes: 45)),
-      );
-
-      return url;
-    } catch (_) {
-      return '';
-    }
-  }
+  /// Signed link for a post picture (cached and shared by the whole app).
+  Future<String> signedMediaUrl(String mediaPath) =>
+      PostMediaUrls.signed(mediaPath);
 
   Future<void> toggleLike(String postId, bool currentlyLiked) async {
     final userId = currentUserId;

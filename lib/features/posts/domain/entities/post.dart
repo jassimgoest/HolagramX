@@ -7,6 +7,7 @@ class Post {
   final DateTime createdAt;
   final int likesCount;
   final int followersCount;
+  final int commentsCount;
 
   final String mediaUrl;
   final String fullName;
@@ -26,6 +27,7 @@ class Post {
     required this.createdAt,
     required this.likesCount,
     this.followersCount = 0,
+    this.commentsCount = 0,
     this.mediaUrl = '',
     this.fullName = '',
     this.username = '',
