@@ -11,6 +11,9 @@ import '../../../../shared/widgets/video_viewer_page.dart';
 import '../widgets/chat_media_widgets.dart';
 import '../../data/repositories/group_chat_repository.dart';
 import '../../domain/entities/group_chat.dart';
+import '../../../calls/data/repositories/call_repository.dart';
+import '../../../calls/data/services/call_coordinator.dart';
+import '../../../calls/presentation/screens/call_screen.dart';
 
 class GroupChatsPage extends StatefulWidget {
   const GroupChatsPage({super.key});
@@ -529,6 +532,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
   bool _refreshShouldScroll = false;
   int _memberCount = 0;
   bool _disposed = false;
+  bool _startingGroupCall = false;
   String? _error;
 
   @override
@@ -716,6 +720,41 @@ class _GroupChatPageState extends State<GroupChatPage> {
     });
   }
 
+  Future<void> _startGroupCall(String callType) async {
+    if (_startingGroupCall) return;
+    setState(() => _startingGroupCall = true);
+    try {
+      await CallCoordinator.instance.requestFullScreenCallPermission();
+      final result = await CallRepository().startGroupCall(
+        groupId: widget.group.id,
+        callType: callType,
+      );
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          settings: RouteSettings(name: '/call/${result.call['id']}'),
+          builder: (_) => CallScreen(
+            callId: result.call['id'].toString(),
+            callType: callType,
+            peerName: widget.group.name,
+            isOutgoing: true,
+            isGroupCall: true,
+            isGroupCallOwner: true,
+            groupId: widget.group.id,
+            initialCredentials: result.credentials,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not start group call: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _startingGroupCall = false);
+    }
+  }
+
   Future<void> _manageMembers() async {
     final added = await Navigator.push<bool>(
       context,
@@ -850,6 +889,16 @@ class _GroupChatPageState extends State<GroupChatPage> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Group voice call',
+            onPressed: _startingGroupCall ? null : () => _startGroupCall('audio'),
+            icon: const Icon(Icons.call_rounded, color: AppColors.mint),
+          ),
+          IconButton(
+            tooltip: 'Group video call',
+            onPressed: _startingGroupCall ? null : () => _startGroupCall('video'),
+            icon: const Icon(Icons.videocam_rounded, color: AppColors.mint),
+          ),
           if (widget.group.myRole == 'owner')
             IconButton(
               tooltip: 'Add members',

@@ -7,6 +7,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../data/services/call_coordinator.dart';
 import '../../data/repositories/call_repository.dart';
 import '../../domain/call_models.dart';
 
@@ -17,6 +18,9 @@ class CallScreen extends StatefulWidget {
   final String? peerAvatarUrl;
   final bool isOutgoing;
   final CallCredentials? initialCredentials;
+  final bool isGroupCall;
+  final bool isGroupCallOwner;
+  final String? groupId;
 
   const CallScreen({
     super.key,
@@ -26,16 +30,20 @@ class CallScreen extends StatefulWidget {
     required this.isOutgoing,
     this.peerAvatarUrl,
     this.initialCredentials,
+    this.isGroupCall = false,
+    this.isGroupCallOwner = false,
+    this.groupId,
   });
 
   @override
   State<CallScreen> createState() => _CallScreenState();
 }
 
-class _CallScreenState extends State<CallScreen> {
+class _CallScreenState extends State<CallScreen> with RouteAware {
   final CallRepository _repository = CallRepository();
   Room? _room;
   RealtimeChannel? _callChannel;
+  PageRoute<dynamic>? _subscribedRoute;
   EventsListener<RoomEvent>? _roomEvents;
   Timer? _ringTimer;
   Timer? _callStatePollTimer;
@@ -63,7 +71,14 @@ class _CallScreenState extends State<CallScreen> {
     super.initState();
     // Prefer the earpiece for voice calls to reduce echo; use speaker for video.
     _speakerEnabled = _isVideo;
-    _callChannel = _repository.watchCall(widget.callId, _onCallUpdate);
+    CallCoordinator.instance.registerActiveCall(
+      callId: widget.callId,
+      title: widget.peerName,
+      callType: widget.callType,
+    );
+    _callChannel = widget.isGroupCall
+        ? _repository.watchGroupCall(widget.callId, _onCallUpdate)
+        : _repository.watchCall(widget.callId, _onCallUpdate);
     if (widget.initialCredentials != null) {
       unawaited(_connect(widget.initialCredentials!));
     } else {
@@ -82,7 +97,9 @@ class _CallScreenState extends State<CallScreen> {
 
   Future<void> _restoreCallState() async {
     try {
-      final call = await _repository.getCall(widget.callId);
+      final call = widget.isGroupCall
+          ? await _repository.getGroupCall(widget.callId)
+          : await _repository.getCall(widget.callId);
       _onCallUpdate(call);
     } catch (error) {
       if (!mounted) return;
@@ -94,7 +111,9 @@ class _CallScreenState extends State<CallScreen> {
     if (_isPollingCallState || _ending || _connected || !mounted) return;
     _isPollingCallState = true;
     try {
-      final call = await _repository.getCall(widget.callId);
+      final call = widget.isGroupCall
+          ? await _repository.getGroupCall(widget.callId)
+          : await _repository.getCall(widget.callId);
       _onCallUpdate(call);
     } catch (error) {
       // A transient read failure should not end the call attempt. The next
@@ -112,11 +131,18 @@ class _CallScreenState extends State<CallScreen> {
       _callStatePollTimer?.cancel();
       _callStatePollTimer = null;
     }
-    if (status == 'accepted' && widget.isOutgoing && _room == null && !_connecting) {
+    if (!widget.isGroupCall &&
+        status == 'accepted' &&
+        widget.isOutgoing &&
+        _room == null &&
+        !_connecting) {
       unawaited(_joinAsCaller());
       return;
     }
-    if (status == 'rejected' || status == 'cancelled' || status == 'missed' || status == 'ended') {
+    if (status == 'rejected' ||
+        status == 'cancelled' ||
+        status == 'missed' ||
+        status == 'ended') {
       _finishFromRemote(status);
     }
   }
@@ -125,7 +151,9 @@ class _CallScreenState extends State<CallScreen> {
     if (_joining || _connecting || _room != null || _ending) return;
     _joining = true;
     try {
-      final credentials = await _repository.joinCall(widget.callId);
+      final credentials = widget.isGroupCall
+          ? await _repository.joinGroupCall(widget.callId)
+          : await _repository.joinCall(widget.callId);
       await _connect(credentials);
     } catch (error) {
       if (!mounted) return;
@@ -288,7 +316,13 @@ class _CallScreenState extends State<CallScreen> {
     if (_ending) return;
     _ending = true;
     try {
-      if (cancel && widget.isOutgoing) {
+      if (widget.isGroupCall) {
+        if (widget.isGroupCallOwner) {
+          await _repository.endGroupCall(widget.callId);
+        } else {
+          await _repository.leaveGroupCall(widget.callId);
+        }
+      } else if (cancel && widget.isOutgoing) {
         await _repository.cancelCall(widget.callId);
       } else {
         await _repository.endCall(widget.callId);
@@ -302,7 +336,8 @@ class _CallScreenState extends State<CallScreen> {
         await FlutterCallkitIncoming.endCall(widget.callId);
       } catch (_) {}
     }
-    if (mounted) Navigator.of(context).pop();
+    CallCoordinator.instance.clearActiveCall(widget.callId);
+    _popCallRoute();
   }
 
   void _finishFromRemote(String status) {
@@ -316,6 +351,7 @@ class _CallScreenState extends State<CallScreen> {
       'cancelled' => 'Call cancelled',
       _ => 'Call ended',
     };
+    CallCoordinator.instance.clearActiveCall(widget.callId);
     unawaited(_closeRoom());
     if (_supportsSystemCalls) {
       unawaited(FlutterCallkitIncoming.endCall(widget.callId).catchError((Object error) {
@@ -324,8 +360,54 @@ class _CallScreenState extends State<CallScreen> {
     }
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-      Navigator.of(context).pop();
     }
+    _popCallRoute();
+  }
+
+  void _popCallRoute() {
+    final navigator = CallCoordinator.navigatorKey.currentState;
+    if (navigator == null || !navigator.mounted) return;
+    final callRouteName = '/call/${widget.callId}';
+    navigator.popUntil((route) => route.settings.name == callRouteName);
+    if (navigator.canPop()) navigator.pop();
+  }
+
+  Future<void> _minimizeCall() async {
+    final builder = CallCoordinator.instance.browsePageBuilder;
+    if (builder == null) {
+      _showMessage('Navigation is not ready yet.');
+      return;
+    }
+    CallCoordinator.instance.setCallMinimized(widget.callId, true);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        settings: RouteSettings(name: '/call-browser/${widget.callId}'),
+        builder: (_) => builder(),
+      ),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic> && route != _subscribedRoute) {
+      if (_subscribedRoute != null) {
+        CallCoordinator.routeObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      CallCoordinator.routeObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPushNext() {
+    CallCoordinator.instance.setCallMinimized(widget.callId, true);
+  }
+
+  @override
+  void didPopNext() {
+    CallCoordinator.instance.setCallMinimized(widget.callId, false);
   }
 
   Future<void> _closeRoom() async {
@@ -394,6 +476,108 @@ class _CallScreenState extends State<CallScreen> {
     return participants.first;
   }
 
+  Widget _buildGroupStage() {
+    final local = _room?.localParticipant;
+    final remotes = _room?.remoteParticipants.values.toList() ?? <Participant>[];
+    final participants = <Participant>[
+      ?local,
+      ...remotes,
+    ];
+
+    if (_isVideo && _connected) {
+      if (participants.isEmpty) {
+        return const Center(
+          child: Text('Waiting for group members…', style: TextStyle(color: AppColors.muted)),
+        );
+      }
+      return GridView.builder(
+        padding: const EdgeInsets.fromLTRB(12, 100, 12, 145),
+        itemCount: participants.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 10,
+          mainAxisSpacing: 10,
+          childAspectRatio: .82,
+        ),
+        itemBuilder: (context, index) {
+          final participant = participants[index];
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ColoredBox(
+                  color: AppColors.surface,
+                  child: ParticipantVideo(participant: participant),
+                ),
+                Positioned(
+                  left: 8,
+                  right: 8,
+                  bottom: 8,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: .55),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                      child: Text(
+                        participant.identity,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 11),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    }
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 100, 24, 150),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.groups_rounded, color: AppColors.mint, size: 72),
+            const SizedBox(height: 18),
+            Text(
+              widget.peerName,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.ivory, fontSize: 25, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _connected ? '$_formattedDuration · ${participants.length} connected' : _statusText,
+              style: const TextStyle(color: AppColors.muted, fontSize: 14),
+            ),
+            const SizedBox(height: 22),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 14,
+              runSpacing: 14,
+              children: [
+                for (final participant in participants)
+                  CircleAvatar(
+                    radius: 25,
+                    backgroundColor: AppColors.surfaceLight,
+                    child: Text(
+                      participant.identity.isEmpty ? '?' : participant.identity[0].toUpperCase(),
+                      style: const TextStyle(color: AppColors.mint, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final remote = _remoteParticipant;
@@ -403,7 +587,7 @@ class _CallScreenState extends State<CallScreen> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) unawaited(_finishCall(cancel: !_connected));
+        if (!didPop) unawaited(_minimizeCall());
       },
       child: Scaffold(
         backgroundColor: AppColors.backgroundDeep,
@@ -418,9 +602,11 @@ class _CallScreenState extends State<CallScreen> {
                   colors: [Color(0xFF1C3026), Color(0xFF101512), Color(0xFF080B09)],
                 ),
               ),
-              child: showVideo && remote != null
-                  ? ParticipantVideo(participant: remote)
-                  : Center(
+              child: widget.isGroupCall
+                  ? _buildGroupStage()
+                  : showVideo && remote != null
+                      ? ParticipantVideo(participant: remote)
+                      : Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -472,7 +658,7 @@ class _CallScreenState extends State<CallScreen> {
                       ),
                     ),
             ),
-            if (showVideo && local != null && _cameraEnabled)
+            if (!widget.isGroupCall && showVideo && local != null && _cameraEnabled)
               Positioned(
                 top: MediaQuery.of(context).padding.top + 18,
                 right: 18,
@@ -494,7 +680,7 @@ class _CallScreenState extends State<CallScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _glassIcon(Icons.arrow_back_rounded, () => _finishCall(cancel: !_connected)),
+                      _glassIcon(Icons.keyboard_arrow_down_rounded, _minimizeCall),
                       Column(
                         children: [
                           Text(
@@ -630,6 +816,7 @@ class _CallScreenState extends State<CallScreen> {
 
   @override
   void dispose() {
+    CallCoordinator.routeObserver.unsubscribe(this);
     _ringTimer?.cancel();
     _callStatePollTimer?.cancel();
     _durationTimer?.cancel();

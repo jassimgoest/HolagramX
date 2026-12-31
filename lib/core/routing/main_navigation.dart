@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../services/push_notifications.dart';
 import '../theme/app_colors.dart';
 import '../database/app_database.dart';
+import '../../features/calls/data/services/call_coordinator.dart';
 
 import '../../features/chats/data/repositories/chat_repository.dart';
 import '../../features/chats/data/repositories/group_chat_repository.dart';
@@ -58,6 +59,9 @@ class _MainNavigationState extends State<MainNavigation> {
   @override
   void initState() {
     super.initState();
+
+    CallCoordinator.instance.browsePageBuilder =
+        () => MainNavigation(database: widget.database);
 
     chatController = ChatController(ChatRepository());
     postController = PostController(PostRepository());

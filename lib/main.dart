@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/database/app_database.dart';
 import 'features/calls/data/services/call_coordinator.dart';
 import 'features/calls/presentation/widgets/incoming_call_overlay.dart';
+import 'features/calls/presentation/widgets/active_call_banner.dart';
 import 'core/services/push_notifications.dart';
 import 'core/routing/main_navigation.dart';
 import 'core/theme/app_theme.dart';
@@ -177,6 +178,7 @@ class _HolagramXState extends State<HolagramX> {
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: CallCoordinator.navigatorKey,
+      navigatorObservers: [CallCoordinator.routeObserver],
       debugShowCheckedModeBanner: false,
       title: 'HolagramX',
       theme: AppTheme.darkTheme,
@@ -185,6 +187,7 @@ class _HolagramXState extends State<HolagramX> {
         children: [
           child ?? const SizedBox.shrink(),
           const Positioned.fill(child: IncomingCallOverlay()),
+          const Positioned(top: 0, left: 0, right: 0, child: ActiveCallBanner()),
         ],
       ),
       home: AppUpdateGate(

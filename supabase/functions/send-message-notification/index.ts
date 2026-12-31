@@ -382,7 +382,8 @@ Deno.serve(async (request) => {
   const callId = body.call_id;
 
   const isTest = kind === "test";
-  const isCall = kind === "call";
+  const isCall = kind === "call" || kind === "group_call";
+  const isGroupCall = kind === "group_call";
 
   if (
     !(
@@ -426,9 +427,8 @@ Deno.serve(async (request) => {
       };
     }
 
-    // Incoming one-to-one call. The caller is derived from the verified JWT;
-    // the target and all display details are loaded from the call record.
-    else if (isCall) {
+    // Incoming one-to-one call. The caller is derived from the verified JWT.
+    if (kind === "call") {
       const call = await admin
         .from("calls")
         .select("id, conversation_id, caller_id, callee_id, call_type, status, expires_at")
@@ -466,6 +466,53 @@ Deno.serve(async (request) => {
         call_type: call.data.call_type,
         conversation_id: call.data.conversation_id,
         expires_at: call.data.expires_at,
+      };
+    }
+
+    // Group-call invitations go only to group members that the call creator
+    // invited. The client never supplies a recipient list.
+    else if (isGroupCall) {
+      const groupCall = await admin
+        .from("group_calls")
+        .select("id, group_id, created_by, call_type, status")
+        .eq("id", callId)
+        .maybeSingle();
+      if (groupCall.error) throw groupCall.error;
+      if (!groupCall.data) return jsonResponse({ error: "Group call not found." }, 404);
+      if (groupCall.data.created_by !== userId) return jsonResponse({ error: "Forbidden." }, 403);
+      if (groupCall.data.status !== "active") {
+        return jsonResponse({ error: "Group call is no longer active." }, 409);
+      }
+
+      const [group, caller, invited] = await Promise.all([
+        admin.from("chat_groups").select("name").eq("id", groupCall.data.group_id).maybeSingle(),
+        admin.from("profiles").select("full_name, username, avatar_url").eq("id", userId).maybeSingle(),
+        admin.from("group_call_participants").select("user_id")
+          .eq("call_id", callId).eq("status", "invited"),
+      ]);
+      if (group.error) throw group.error;
+      if (caller.error) throw caller.error;
+      if (invited.error) throw invited.error;
+
+      const callerName =
+        caller.data?.full_name?.trim() || caller.data?.username || "HolagramX user";
+      recipientIds = (invited.data ?? [])
+        .map((row: { user_id: string }) => row.user_id)
+        .filter((id: string) => id !== userId);
+      title = group.data?.name ?? "Group call";
+      messageText = `${callerName} بدأ مكالمة ${groupCall.data.call_type === "video" ? "فيديو" : "صوتية"} في المجموعة`;
+      routeData = {
+        type: "incoming_call",
+        call_id: groupCall.data.id,
+        group_id: groupCall.data.group_id,
+        group_name: group.data?.name ?? "Group call",
+        is_group_call: "true",
+        caller_id: userId,
+        caller_name: callerName,
+        caller_avatar: caller.data?.avatar_url ?? "",
+        call_type: groupCall.data.call_type,
+        conversation_id: "",
+        expires_at: new Date(Date.now() + 45_000).toISOString(),
       };
     }
 

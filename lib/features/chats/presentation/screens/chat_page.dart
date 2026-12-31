@@ -275,6 +275,7 @@ class _ChatPageState extends State<ChatPage> {
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute(
+          settings: RouteSettings(name: '/call/${call['id']}'),
           builder: (_) => CallScreen(
             callId: call['id'].toString(),
             callType: callType,
