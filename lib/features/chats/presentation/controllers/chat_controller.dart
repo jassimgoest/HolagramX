@@ -123,6 +123,20 @@ class ChatController extends ChangeNotifier {
     unawaited(markConversationRead(conversationId));
   }
 
+  /// The contact of a conversation (used when a notification is tapped).
+  Future<ChatContact?> contactForConversationId(String conversationId) async {
+    for (final contact in _contacts) {
+      if (contact.conversationId == conversationId) return contact;
+    }
+
+    try {
+      return await repository.getContactForConversation(conversationId);
+    } catch (e) {
+      debugPrint('Could not load the conversation $conversationId: $e');
+      return null;
+    }
+  }
+
   void leaveConversation(String conversationId) {
     if (_activeConversationId == conversationId) _activeConversationId = null;
   }

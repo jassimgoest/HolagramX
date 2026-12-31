@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../shared/utils/media_info.dart';
 import '../../domain/entities/chat_contact.dart';
 import '../../domain/entities/chat_message.dart';
+import 'chat_notification_service.dart';
 
 class ChatRepository {
   final SupabaseClient client;
@@ -344,6 +346,10 @@ class ChatRepository {
         )
         .single();
 
+    unawaited(ChatNotificationService.notifyDirectMessage(
+      messageId: row['id'] as String,
+    ));
+
     return ChatMessage(
       id: row['id'] as String,
       text: row['content'] as String,
@@ -435,6 +441,10 @@ class ChatRepository {
             'id, conversation_id, sender_id, content, message_type, media_path, created_at',
           )
           .single();
+
+      unawaited(ChatNotificationService.notifyDirectMessage(
+        messageId: row['id'] as String,
+      ));
 
       return ChatMessage(
         id: row['id'] as String,

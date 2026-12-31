@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../../../../shared/utils/media_info.dart';
 
 import 'dart:io';
@@ -6,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/entities/group_chat.dart';
+import 'chat_notification_service.dart';
 
 class GroupChatRepository {
   final SupabaseClient client;
@@ -163,6 +165,9 @@ class GroupChatRepository {
           'id, group_id, sender_id, content, message_type, media_path, created_at',
         )
         .single();
+    unawaited(ChatNotificationService.notifyGroupMessage(
+      messageId: row['id'] as String,
+    ));
     return GroupChatMessage.fromMap(
       Map<String, dynamic>.from(row),
       currentUserId: currentUserId,
@@ -259,6 +264,9 @@ class GroupChatRepository {
             'id, group_id, sender_id, content, message_type, media_path, created_at',
           )
           .single();
+      unawaited(ChatNotificationService.notifyGroupMessage(
+        messageId: row['id'] as String,
+      ));
       return GroupChatMessage.fromMap(
         Map<String, dynamic>.from(row),
         currentUserId: userId,

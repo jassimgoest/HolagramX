@@ -2,12 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../services/push_notifications.dart';
 import '../theme/app_colors.dart';
 import '../database/app_database.dart';
 
 import '../../features/chats/data/repositories/chat_repository.dart';
+import '../../features/chats/data/repositories/group_chat_repository.dart';
 import '../../features/chats/presentation/controllers/chat_controller.dart';
 import '../../features/chats/presentation/screens/chats_page.dart';
+import '../../features/chats/presentation/screens/chat_page.dart';
+import '../../features/chats/presentation/screens/group_chats_page.dart';
+import '../../features/chats/domain/entities/group_chat.dart';
 
 import '../../features/profile/presentation/screens/profile_page.dart';
 
@@ -63,10 +68,73 @@ class _MainNavigationState extends State<MainNavigation> {
     // initialized once for the signed-in session.
     unawaited(chatController.initialize());
     unawaited(postController.initialize());
+
+    PushNotifications.pendingRoute.addListener(_onPushRoute);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onPushRoute());
+  }
+
+  bool _handlingPushRoute = false;
+
+  Future<void> _onPushRoute() async {
+    final route = PushNotifications.pendingRoute.value;
+    if (route == null || !mounted || _handlingPushRoute) return;
+
+    _handlingPushRoute = true;
+    PushNotifications.pendingRoute.value = null;
+
+    try {
+      setState(() {
+        _visitedTabs.add(_messagesTab);
+        selectedIndex = _messagesTab;
+      });
+
+      if (route.type == 'direct_message' && route.conversationId != null) {
+        final conversationId = route.conversationId!;
+        final contact = await chatController.contactForConversationId(
+          conversationId,
+        );
+        if (contact == null || !mounted) return;
+
+        await chatController.openConversation(conversationId);
+        if (!mounted) return;
+
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ChatPage(
+              contact: contact,
+              controller: chatController,
+            ),
+          ),
+        );
+      } else if (route.type == 'group_message' && route.groupId != null) {
+        final groups = await GroupChatRepository().getGroups();
+        if (!mounted) return;
+        GroupSummary? target;
+        for (final group in groups) {
+          if (group.id == route.groupId) {
+            target = group;
+            break;
+          }
+        }
+        if (target == null || !mounted) return;
+
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => GroupChatPage(group: target!),
+          ),
+        );
+      }
+    } catch (e, stackTrace) {
+      debugPrint('HolagramX: could not open notification destination: $e');
+      debugPrintStack(stackTrace: stackTrace);
+    } finally {
+      _handlingPushRoute = false;
+    }
   }
 
   @override
   void dispose() {
+    PushNotifications.pendingRoute.removeListener(_onPushRoute);
     chatController.dispose();
     postController.dispose();
     pulseController.dispose();

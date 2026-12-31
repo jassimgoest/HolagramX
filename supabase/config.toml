@@ -1,2 +1,5 @@
 [functions.request-password-reset]
 verify_jwt = false
+
+[functions.send-message-notification]
+verify_jwt = true
