@@ -9,6 +9,9 @@ import '../../domain/entities/chat_contact.dart';
 import '../../domain/entities/chat_message.dart';
 import '../controllers/chat_controller.dart';
 import '../../../profile/presentation/screens/user_profile_page.dart';
+import '../../../calls/data/repositories/call_repository.dart';
+import '../../../calls/data/services/call_coordinator.dart';
+import '../../../calls/presentation/screens/call_screen.dart';
 
 class ChatPage extends StatefulWidget {
   final ChatContact contact;
@@ -27,6 +30,7 @@ class _ChatPageState extends State<ChatPage> {
 
   bool isSending = false;
   bool isUploadingMedia = false;
+  bool isStartingCall = false;
   bool _isRestoringScroll = false;
 
   String get conversationId => widget.contact.conversationId!;
@@ -248,6 +252,46 @@ class _ChatPageState extends State<ChatPage> {
         curve: Curves.easeOut,
       );
     });
+  }
+
+  Future<void> _startCall(String callType) async {
+    if (isStartingCall) return;
+    if (conversationId.isEmpty || widget.contact.id.isEmpty) return;
+
+    setState(() => isStartingCall = true);
+    try {
+      await CallCoordinator.instance.requestFullScreenCallPermission();
+      final call = await CallRepository().startCall(
+        conversationId: conversationId,
+        callType: callType,
+      );
+      if (!mounted) return;
+      await CallCoordinator.instance.startOutgoingSystemCall(
+        callId: call['id'].toString(),
+        peerName: widget.contact.name,
+        peerAvatarUrl: widget.contact.avatarUrl,
+        callType: callType,
+      );
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => CallScreen(
+            callId: call['id'].toString(),
+            callType: callType,
+            peerName: widget.contact.name,
+            peerAvatarUrl: widget.contact.avatarUrl,
+            isOutgoing: true,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not start call: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => isStartingCall = false);
+    }
   }
 
   Future<void> _openContactProfile() async {
@@ -534,6 +578,34 @@ class _ChatPageState extends State<ChatPage> {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
+        actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: IconButton.filledTonal(
+              tooltip: 'Voice call',
+              onPressed: isStartingCall ? null : () => _startCall('audio'),
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.mint.withValues(alpha: .12),
+                foregroundColor: AppColors.mint,
+                minimumSize: const Size(42, 42),
+              ),
+              icon: const Icon(Icons.call_rounded, size: 20),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 7, 8, 7),
+            child: IconButton.filledTonal(
+              tooltip: 'Video call',
+              onPressed: isStartingCall ? null : () => _startCall('video'),
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.mint.withValues(alpha: .12),
+                foregroundColor: AppColors.mint,
+                minimumSize: const Size(42, 42),
+              ),
+              icon: const Icon(Icons.videocam_rounded, size: 20),
+            ),
+          ),
+        ],
         title: InkWell(
           onTap: _openContactProfile,
           borderRadius: BorderRadius.circular(24),

@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:livekit_client/livekit_client.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/database/app_database.dart';
+import 'features/calls/data/services/call_coordinator.dart';
+import 'features/calls/presentation/widgets/incoming_call_overlay.dart';
 import 'core/services/push_notifications.dart';
 import 'core/routing/main_navigation.dart';
 import 'core/theme/app_theme.dart';
@@ -17,7 +21,10 @@ import 'shared/widgets/app_update_gate.dart';
 /// استقبال الإشعارات عندما يكون التطبيق بالخلفية أو مغلقاً.
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
   await Firebase.initializeApp();
+  await CallCoordinator.showIncomingFromBackground(message.data);
   debugPrint('HolagramX: Background notification received');
 }
 
@@ -45,9 +52,19 @@ Future<void> main() async {
     publishableKey: supabasePublishableKey,
   );
 
+  if (!kIsWeb) {
+    try {
+      await LiveKitClient.initialize();
+    } catch (error) {
+      debugPrint('HolagramX LiveKit initialization warning: $error');
+    }
+  }
   final database = AppDatabase();
 
+  // Build MaterialApp first so CallCoordinator can safely restore an accepted
+  // system call through the root Navigator after a cold launch.
   runApp(HolagramX(database: database));
+  unawaited(CallCoordinator.instance.initialize());
 
   if (!kIsWeb) {
     unawaited(_configureNotifications());
@@ -60,6 +77,9 @@ Future<void> _configureNotifications() async {
     final messaging = FirebaseMessaging.instance;
 
     await messaging.requestPermission(alert: true, badge: true, sound: true);
+    // Needed so incoming calls can use Android's full-screen call UI on
+    // devices running Android 14 or later.
+    await CallCoordinator.instance.requestFullScreenCallPermission();
 
     // الاستماع إلى FID قبل تسجيل الجهاز.
     messaging.onRegistered.listen((String installationId) {
@@ -76,11 +96,13 @@ Future<void> _configureNotifications() async {
       debugPrint('HolagramX: Foreground message received');
       debugPrint('Title: ${message.notification?.title}');
       debugPrint('Body: ${message.notification?.body}');
+      unawaited(CallCoordinator.instance.handleForegroundRemoteMessage(message.data));
     });
 
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
       debugPrint('HolagramX: Notification opened');
       PushNotifications.handleMessageTap(message);
+      unawaited(CallCoordinator.instance.handleForegroundRemoteMessage(message.data));
     });
 
     final initialMessage = await messaging.getInitialMessage();
@@ -88,6 +110,7 @@ Future<void> _configureNotifications() async {
     if (initialMessage != null) {
       debugPrint('HolagramX: App opened from notification');
       PushNotifications.handleMessageTap(initialMessage);
+      unawaited(CallCoordinator.instance.handleForegroundRemoteMessage(initialMessage.data));
     }
   } catch (e, stackTrace) {
     debugPrint('HolagramX notification error: $e');
@@ -153,9 +176,17 @@ class _HolagramXState extends State<HolagramX> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: CallCoordinator.navigatorKey,
       debugShowCheckedModeBanner: false,
       title: 'HolagramX',
       theme: AppTheme.darkTheme,
+      builder: (context, child) => Stack(
+        fit: StackFit.expand,
+        children: [
+          child ?? const SizedBox.shrink(),
+          const Positioned.fill(child: IncomingCallOverlay()),
+        ],
+      ),
       home: AppUpdateGate(
         child: StreamBuilder<AuthState>(
           stream: Supabase.instance.client.auth.onAuthStateChange,

@@ -3,3 +3,6 @@ verify_jwt = false
 
 [functions.send-message-notification]
 verify_jwt = true
+
+[functions.call-control]
+verify_jwt = true

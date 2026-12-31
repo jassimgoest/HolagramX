@@ -186,7 +186,28 @@ async function sendFcm(
   title: string,
   body: string,
   data: Record<string, string>,
+  dataOnly = false,
 ) {
+  const fcmMessage: Record<string, unknown> = {
+    fid,
+    ...(dataOnly ? {} : { notification: { title, body } }),
+    data,
+    android: {
+      priority: "high",
+      ttl: dataOnly ? "45s" : "3600s",
+    },
+    apns: {
+      headers: dataOnly
+        ? { "apns-priority": "5", "apns-push-type": "background" }
+        : { "apns-priority": "10" },
+      payload: {
+        aps: dataOnly
+          ? { "content-available": 1 }
+          : { sound: "default" },
+      },
+    },
+  };
+
   const response = await fetch(
     `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,
     {
@@ -195,30 +216,7 @@ async function sendFcm(
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json; charset=utf-8",
       },
-      body: JSON.stringify({
-        message: {
-          fid,
-          notification: {
-            title,
-            body,
-          },
-          data,
-          android: {
-            priority: "high",
-            ttl: "3600s",
-          },
-          apns: {
-            headers: {
-              "apns-priority": "10",
-            },
-            payload: {
-              aps: {
-                sound: "default",
-              },
-            },
-          },
-        },
-      }),
+      body: JSON.stringify({ message: fcmMessage }),
     },
   );
 
@@ -366,6 +364,7 @@ Deno.serve(async (request) => {
   let body: {
     kind?: string;
     message_id?: string;
+    call_id?: string;
     delay_seconds?: number;
   };
 
@@ -380,16 +379,16 @@ Deno.serve(async (request) => {
 
   const kind = body.kind;
   const messageId = body.message_id;
+  const callId = body.call_id;
 
   const isTest = kind === "test";
+  const isCall = kind === "call";
 
   if (
     !(
       isTest ||
-      (
-        messageId &&
-        ["direct", "group"].includes(kind ?? "")
-      )
+      (isCall && callId) ||
+      (messageId && ["direct", "group"].includes(kind ?? ""))
     )
   ) {
     return jsonResponse(
@@ -424,6 +423,49 @@ Deno.serve(async (request) => {
       messageText = "✅ الإشعارات تعمل على هذا الجهاز";
       routeData = {
         type: "test",
+      };
+    }
+
+    // Incoming one-to-one call. The caller is derived from the verified JWT;
+    // the target and all display details are loaded from the call record.
+    else if (isCall) {
+      const call = await admin
+        .from("calls")
+        .select("id, conversation_id, caller_id, callee_id, call_type, status, expires_at")
+        .eq("id", callId)
+        .maybeSingle();
+
+      if (call.error) throw call.error;
+      if (!call.data) return jsonResponse({ error: "Call not found." }, 404);
+      if (call.data.caller_id !== userId) return jsonResponse({ error: "Forbidden." }, 403);
+      if (call.data.status !== "ringing" ||
+          new Date(call.data.expires_at).getTime() <= Date.now()) {
+        return jsonResponse({ error: "Call is no longer ringing." }, 409);
+      }
+
+      const caller = await admin
+        .from("profiles")
+        .select("full_name, username, avatar_url")
+        .eq("id", userId)
+        .maybeSingle();
+      if (caller.error) throw caller.error;
+
+      const callerName =
+        caller.data?.full_name?.trim() || caller.data?.username || "HolagramX user";
+      recipientIds = [call.data.callee_id];
+      title = callerName;
+      messageText = call.data.call_type === "video"
+        ? "مكالمة فيديو واردة"
+        : "مكالمة صوتية واردة";
+      routeData = {
+        type: "incoming_call",
+        call_id: call.data.id,
+        caller_id: userId,
+        caller_name: callerName,
+        caller_avatar: caller.data?.avatar_url ?? "",
+        call_type: call.data.call_type,
+        conversation_id: call.data.conversation_id,
+        expires_at: call.data.expires_at,
       };
     }
 
@@ -757,6 +799,7 @@ Deno.serve(async (request) => {
             title,
             messageText || "رسالة جديدة",
             routeData,
+            isCall,
           );
 
           sent++;

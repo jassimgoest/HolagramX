@@ -77,10 +77,17 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>remote-notification</string>
+	</array>
+	<key>FirebaseMessagingInstallationIdEnabled</key>
+	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>HolagramX uses the camera so you can record a Pulse or take a photo.</string>
+	<string>HolagramX uses the camera for video calls, Pulse videos, and photos.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>HolagramX uses the microphone to record sound for your Pulse videos.</string>
+	<string>HolagramX uses the microphone for voice calls, video calls, and Pulse videos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>HolagramX needs access to your photos and videos so you can share them.</string>
 </dict>
