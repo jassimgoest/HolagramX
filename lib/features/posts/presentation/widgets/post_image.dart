@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../../data/repositories/post_media_urls.dart';
 
 /// A post picture. The box is drawn immediately; the picture fades in as soon
@@ -45,8 +46,7 @@ class PostImage extends StatelessWidget {
     if (mediaPath.isEmpty) return _box(Icons.image_not_supported_outlined);
 
     return FutureBuilder<String>(
-      future: PostMediaUrls.signed(mediaPath),
-      initialData: PostMediaUrls.peek(mediaPath),
+      future: PostMediaUrls.displaySigned(mediaPath),
       builder: (context, snapshot) {
         final url = snapshot.data;
 
@@ -54,12 +54,15 @@ class PostImage extends StatelessWidget {
           return _box(snapshot.hasError ? Icons.broken_image_outlined : null);
         }
 
-        return Image.network(
-          url,
+        return Image(
+          image: MediaCache.imageProvider(
+            url,
+            scope: 'post',
+            cacheWidth: cacheWidth,
+          ),
           width: width,
           height: height,
           fit: fit,
-          cacheWidth: cacheWidth,
           filterQuality: filterQuality,
           gaplessPlayback: true,
           frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {

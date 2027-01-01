@@ -7,6 +7,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../../data/services/call_coordinator.dart';
 import '../../data/repositories/call_repository.dart';
 import '../../domain/call_models.dart';
@@ -515,7 +516,7 @@ class _CallScreenState extends State<CallScreen> with RouteAware {
       backgroundColor: AppColors.surfaceLight,
       backgroundImage: widget.peerAvatarUrl == null || widget.peerAvatarUrl!.isEmpty
           ? null
-          : NetworkImage(widget.peerAvatarUrl!),
+          : MediaCache.imageProvider(widget.peerAvatarUrl!, scope: 'avatar'),
       child: widget.peerAvatarUrl == null || widget.peerAvatarUrl!.isEmpty
           ? Text(
               widget.peerName.isEmpty ? '?' : widget.peerName[0].toUpperCase(),

@@ -2,8 +2,8 @@ import 'package:flutter/widgets.dart';
 
 /// Pixel width to decode a network image at, so it stays sharp on this screen.
 ///
-/// Use it for `Image.network(cacheWidth: ...)`. Set only the width, never the
-/// height as well: giving both stretches the picture to that exact size.
+/// Pass this to MediaCache.imageProvider(cacheWidth: ...) to decode a
+/// suitably sized image while preserving its original aspect ratio.
 int imageCacheWidth(BuildContext context, double logicalWidth) {
   final pixelRatio = MediaQuery.devicePixelRatioOf(context);
   final pixels = (logicalWidth * pixelRatio).round();

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../../../posts/data/repositories/post_repository.dart';
 
 class FollowRequestsPage extends StatefulWidget {
@@ -99,7 +100,7 @@ class _FollowRequestsPageState extends State<FollowRequestsPage> {
                         contentPadding: EdgeInsets.zero,
                         leading: CircleAvatar(
                           backgroundColor: AppColors.surface,
-                          backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null,
+                          backgroundImage: avatar.isNotEmpty ? MediaCache.imageProvider(avatar, scope: 'avatar') : null,
                           child: avatar.isEmpty ? const Icon(Icons.person, color: AppColors.mint) : null,
                         ),
                         title: Text(name.isNotEmpty ? name : (username.isNotEmpty ? username : 'HolagramX user'),

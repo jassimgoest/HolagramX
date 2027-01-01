@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../../data/services/call_coordinator.dart';
 import '../../domain/call_models.dart';
 
@@ -57,7 +58,7 @@ class IncomingCallOverlay extends StatelessWidget {
                       backgroundColor: AppColors.surfaceLight,
                       backgroundImage: invitation.callerAvatarUrl == null
                           ? null
-                          : NetworkImage(invitation.callerAvatarUrl!),
+                          : MediaCache.imageProvider(invitation.callerAvatarUrl!, scope: 'avatar'),
                       child: invitation.callerAvatarUrl == null
                           ? Text(
                               invitation.callerName.isEmpty

@@ -24,6 +24,27 @@ class PostMediaUrls {
   static const int _maxEntries = 800;
 
   static final Map<String, _Entry> _cache = {};
+  static final Map<String, DateTime> _missingThumbnails = {};
+
+  static String thumbnailPath(String mediaPath) => '$mediaPath.thumb.jpg';
+
+  /// Feed/grid image: use the small poster for new uploads and fall back to
+  /// the original image for posts created before thumbnails were introduced.
+  static Future<String> displaySigned(String mediaPath) async {
+    final thumbPath = thumbnailPath(mediaPath);
+    final until = _missingThumbnails[thumbPath];
+    if (until != null && DateTime.now().isBefore(until)) {
+      return signed(mediaPath);
+    }
+
+    try {
+      return await signed(thumbPath);
+    } catch (_) {
+      _missingThumbnails[thumbPath] =
+          DateTime.now().add(const Duration(hours: 12));
+      return signed(mediaPath);
+    }
+  }
 
   static String _key(String path) =>
       '${Supabase.instance.client.auth.currentUser?.id ?? ''}|$path';
@@ -67,5 +88,8 @@ class PostMediaUrls {
     return future;
   }
 
-  static void clear() => _cache.clear();
+  static void clear() {
+    _cache.clear();
+    _missingThumbnails.clear();
+  }
 }

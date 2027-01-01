@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../../domain/entities/chat_contact.dart';
 import '../controllers/chat_controller.dart';
 import 'chat_page.dart';
@@ -180,11 +181,12 @@ class _ChatsPageState extends State<ChatsPage> {
       backgroundColor: AppColors.surfaceLight,
       child: ClipOval(
         child: imageUrl != null && imageUrl.isNotEmpty
-            ? Image.network(
-                imageUrl,
+            ? Image(
+                image: MediaCache.imageProvider(imageUrl, scope: 'avatar'),
                 width: radius * 2,
                 height: radius * 2,
                 fit: BoxFit.cover,
+                gaplessPlayback: true,
                 errorBuilder: (context, error, stackTrace) =>
                     _avatarFallback(contact, radius),
               )

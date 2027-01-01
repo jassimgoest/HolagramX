@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/utils/image_sizing.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../../../../shared/widgets/app_state_views.dart';
 import '../../../chats/presentation/controllers/chat_controller.dart';
 import '../../data/repositories/pulse_repository.dart';
@@ -180,10 +181,13 @@ class _PulseTile extends StatelessWidget {
                 final url = snapshot.data;
                 if (url == null || url.isEmpty) return const SizedBox.shrink();
 
-                return Image.network(
-                  url,
+                return Image(
+                  image: MediaCache.imageProvider(
+                    url,
+                    scope: 'pulse-poster',
+                    cacheWidth: imageCacheWidth(context, gridCellWidth(context)),
+                  ),
                   fit: BoxFit.cover,
-                  cacheWidth: imageCacheWidth(context, gridCellWidth(context)),
                   filterQuality: FilterQuality.medium,
                   errorBuilder: (context, error, stackTrace) =>
                       const SizedBox.shrink(),

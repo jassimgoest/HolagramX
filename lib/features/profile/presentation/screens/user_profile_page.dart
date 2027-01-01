@@ -6,6 +6,7 @@ import '../../../chats/presentation/controllers/chat_controller.dart';
 import '../../../chats/presentation/screens/chat_page.dart';
 import '../../../posts/domain/entities/post.dart';
 import '../../../../shared/utils/image_sizing.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../../../posts/data/repositories/post_repository.dart';
 import '../../../posts/presentation/widgets/post_image.dart';
 import '../../data/repositories/follow_list_repository.dart';
@@ -400,7 +401,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                     radius: 48,
                     backgroundColor: AppColors.surfaceLight,
                     backgroundImage: avatarUrl != null && avatarUrl.isNotEmpty
-                        ? NetworkImage(avatarUrl)
+                        ? MediaCache.imageProvider(avatarUrl, scope: 'avatar')
                         : null,
                     child: avatarUrl == null || avatarUrl.isEmpty
                         ? const Icon(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/utils/image_sizing.dart';
+import '../../../../shared/services/media_cache.dart';
 
 /// Width of a photo / video message: most of the screen, never huge.
 double chatMediaWidth(BuildContext context) {
@@ -151,6 +152,7 @@ class _MediaFrame extends StatelessWidget {
 /// nothing jumps when the picture finishes loading.
 class ChatImageMessage extends StatelessWidget {
   final Future<String> urlFuture;
+  final Future<String>? fullUrlFuture;
   final double? aspectRatio;
   final String heroTag;
   final String timeLabel;
@@ -166,6 +168,7 @@ class ChatImageMessage extends StatelessWidget {
   const ChatImageMessage({
     super.key,
     required this.urlFuture,
+    this.fullUrlFuture,
     required this.aspectRatio,
     required this.heroTag,
     required this.timeLabel,
@@ -202,14 +205,23 @@ class ChatImageMessage extends StatelessWidget {
             }
 
             return GestureDetector(
-              onTap: () => onOpen(url),
+              onTap: () async {
+                try {
+                  final fullUrl = await (fullUrlFuture ?? urlFuture);
+                  onOpen(fullUrl);
+                } catch (_) {
+                  onOpen(url);
+                }
+              },
               child: Hero(
                 tag: heroTag,
-                child: Image.network(
-                  url,
+                child: Image(
+                  image: MediaCache.imageProvider(
+                    url,
+                    scope: 'chat-image',
+                    cacheWidth: imageCacheWidth(context, frameWidth),
+                  ),
                   fit: BoxFit.cover,
-                  // Width only: setting a height too would distort the photo.
-                  cacheWidth: imageCacheWidth(context, frameWidth),
                   gaplessPlayback: true,
                   filterQuality: FilterQuality.medium,
                   frameBuilder: (context, child, frame, wasSynchronous) {
@@ -275,10 +287,13 @@ class ChatVideoMessage extends StatelessWidget {
               final url = snapshot.data;
               if (url == null || url.isEmpty) return const SizedBox.shrink();
 
-              return Image.network(
-                url,
+              return Image(
+                image: MediaCache.imageProvider(
+                  url,
+                  scope: 'chat-poster',
+                  cacheWidth: imageCacheWidth(context, frameWidth),
+                ),
                 fit: BoxFit.cover,
-                cacheWidth: imageCacheWidth(context, frameWidth),
                 gaplessPlayback: true,
                 filterQuality: FilterQuality.medium,
                 errorBuilder: (context, error, stackTrace) =>

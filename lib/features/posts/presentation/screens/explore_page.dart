@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/utils/image_sizing.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../widgets/post_image.dart';
 import '../../../chats/domain/entities/chat_contact.dart';
 import '../../../chats/presentation/controllers/chat_controller.dart';
@@ -381,7 +382,7 @@ class _ExplorePageState extends State<ExplorePage> {
               backgroundColor: AppColors.surfaceLight,
               backgroundImage:
                   person.avatarUrl != null && person.avatarUrl!.isNotEmpty
-                  ? NetworkImage(person.avatarUrl!)
+                  ? MediaCache.imageProvider(person.avatarUrl!, scope: 'avatar')
                   : null,
               child: person.avatarUrl == null || person.avatarUrl!.isEmpty
                   ? Text(

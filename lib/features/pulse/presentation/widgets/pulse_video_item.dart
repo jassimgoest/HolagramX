@@ -3,6 +3,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/utils/image_sizing.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../../../../shared/widgets/app_avatar.dart';
 import '../../data/repositories/pulse_repository.dart';
 import '../../domain/entities/pulse.dart';
@@ -120,13 +121,16 @@ class _PulseVideoItemState extends State<PulseVideoItem>
         if (url == null || url.isEmpty) return const SizedBox.shrink();
 
         return SizedBox.expand(
-          child: Image.network(
-            url,
-            fit: _fit,
-            cacheWidth: imageCacheWidth(
-              context,
-              MediaQuery.sizeOf(context).width,
+          child: Image(
+            image: MediaCache.imageProvider(
+              url,
+              scope: 'pulse-poster',
+              cacheWidth: imageCacheWidth(
+                context,
+                MediaQuery.sizeOf(context).width,
+              ),
             ),
+            fit: _fit,
             gaplessPlayback: true,
             filterQuality: FilterQuality.medium,
             errorBuilder: (context, error, stackTrace) =>

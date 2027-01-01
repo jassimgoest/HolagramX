@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../../../../shared/utils/media_info.dart';
+import '../../../../shared/services/media_image_optimizer.dart';
 
 import 'dart:io';
 
@@ -182,12 +183,25 @@ class GroupChatRepository {
     if (mediaType != 'image' && mediaType != 'video') {
       throw ArgumentError('Unsupported media type.');
     }
-    final file = File(pickedFile.path);
-    if (!await file.exists()) throw StateError('Selected media was not found.');
 
-    final extension = pickedFile.name.contains('.')
+    final sourceFile = File(pickedFile.path);
+    if (!await sourceFile.exists()) {
+      throw StateError('Selected media was not found.');
+    }
+
+    final uploadFile = mediaType == 'image'
+        ? await MediaImageOptimizer.optimizeForUpload(
+            sourceFile,
+            maxDimension: 1440,
+            quality: 78,
+          )
+        : sourceFile;
+    final ownsUploadFile = uploadFile.path != sourceFile.path;
+    final originalExtension = pickedFile.name.contains('.')
         ? pickedFile.name.split('.').last.toLowerCase()
         : (mediaType == 'image' ? 'jpg' : 'mp4');
+    final extension = ownsUploadFile ? 'jpg' : originalExtension;
+
     const imageTypes = {
       'jpg': 'image/jpeg',
       'jpeg': 'image/jpeg',
@@ -195,6 +209,7 @@ class GroupChatRepository {
       'webp': 'image/webp',
       'gif': 'image/gif',
       'heic': 'image/heic',
+      'heif': 'image/heif',
     };
     const videoTypes = {
       'mp4': 'video/mp4',
@@ -205,52 +220,52 @@ class GroupChatRepository {
     final contentType = mediaType == 'image'
         ? imageTypes[extension]
         : videoTypes[extension];
-    if (contentType == null) throw ArgumentError('Unsupported file format.');
+    if (contentType == null) {
+      if (ownsUploadFile) {
+        try { await uploadFile.delete(); } catch (_) {}
+      }
+      throw ArgumentError('Unsupported file format.');
+    }
 
     final userId = currentUserId;
-
-    // Size (and a poster frame for videos) is stored in the file name so the
-    // chat can lay the message out before downloading anything.
     final info = mediaType == 'image'
-        ? await inspectImage(file)
-        : await inspectVideo(file);
+        ? await inspectImage(uploadFile)
+        : await inspectVideo(uploadFile);
     final stem = MediaNameInfo.stem(
       DateTime.now().microsecondsSinceEpoch,
       info,
     );
     final storagePath = '$groupId/$userId/$stem.$extension';
     final posterPath = MediaNameInfo.thumbnailPath(storagePath);
-
-    await client.storage
-        .from('group-chat-media')
-        .upload(
-          storagePath,
-          file,
-          fileOptions: FileOptions(contentType: contentType, upsert: false),
-        );
-
-    final poster = info.thumbnail;
-    if (poster != null) {
-      try {
-        await client.storage
-            .from('group-chat-media')
-            .upload(
-              posterPath,
-              poster,
-              fileOptions: const FileOptions(
-                contentType: 'image/jpeg',
-                upsert: false,
-              ),
-            );
-      } catch (_) {
-        try {
-          await client.storage.from('group-chat-media').remove([storagePath]);
-        } catch (_) {}
-        rethrow;
-      }
-    }
+    var mainUploaded = false;
+    var posterUploaded = false;
 
     try {
+      await client.storage.from('group-chat-media').upload(
+        storagePath,
+        uploadFile,
+        fileOptions: FileOptions(
+          contentType: contentType,
+          cacheControl: '1209600',
+          upsert: false,
+        ),
+      );
+      mainUploaded = true;
+
+      final poster = info.thumbnail;
+      if (poster != null) {
+        await client.storage.from('group-chat-media').upload(
+          posterPath,
+          poster,
+          fileOptions: const FileOptions(
+            contentType: 'image/jpeg',
+            cacheControl: '1209600',
+            upsert: false,
+          ),
+        );
+        posterUploaded = true;
+      }
+
       final row = await client
           .from('chat_group_messages')
           .insert({
@@ -264,6 +279,7 @@ class GroupChatRepository {
             'id, group_id, sender_id, content, message_type, media_path, created_at',
           )
           .single();
+
       unawaited(ChatNotificationService.notifyGroupMessage(
         messageId: row['id'] as String,
       ));
@@ -272,15 +288,23 @@ class GroupChatRepository {
         currentUserId: userId,
       );
     } catch (_) {
-      try {
-        await client.storage.from('group-chat-media').remove([
-          storagePath,
-          if (info.thumbnail != null) posterPath,
-        ]);
-      } catch (_) {
-        // Keep the original message-insert error; cleanup can be retried later.
+      if (mainUploaded || posterUploaded) {
+        try {
+          await client.storage.from('group-chat-media').remove([
+            if (mainUploaded) storagePath,
+            if (posterUploaded) posterPath,
+          ]);
+        } catch (_) {}
       }
       rethrow;
+    } finally {
+      if (ownsUploadFile) {
+        try { await uploadFile.delete(); } catch (_) {}
+      }
+      final thumbnail = info.thumbnail;
+      if (thumbnail != null) {
+        try { await thumbnail.delete(); } catch (_) {}
+      }
     }
   }
 

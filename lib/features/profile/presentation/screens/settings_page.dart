@@ -3,6 +3,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../posts/data/repositories/post_repository.dart';
+import '../../../../shared/services/media_cache.dart';
+import '../../../posts/data/repositories/post_media_urls.dart';
 import 'follow_requests_page.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -124,6 +126,12 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => isLoading = true);
 
     try {
+      // Clear locally cached private media before switching accounts.
+      try {
+        await MediaCache.clear();
+      } catch (_) {}
+      PostMediaUrls.clear();
+
       // Sign out first. The root auth stream switches its home to LoginPage.
       await _client.auth.signOut();
 

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/entities/post.dart';
+import '../../../../shared/services/media_image_optimizer.dart';
 import 'post_media_urls.dart';
 
 class PostRepository {
@@ -24,28 +25,60 @@ class PostRepository {
     String mediaType = 'image',
   }) async {
     final userId = currentUserId;
-    final file = File(mediaPath);
-
-    if (!await file.exists()) {
+    final sourceFile = File(mediaPath);
+    if (!await sourceFile.exists()) {
       throw Exception('Selected image does not exist.');
     }
 
-    final extension = mediaPath.contains('.')
+    final uploadFile = mediaType == 'image'
+        ? await MediaImageOptimizer.optimizeForUpload(
+            sourceFile,
+            maxDimension: 1600,
+            quality: 78,
+          )
+        : sourceFile;
+    final ownsUploadFile = uploadFile.path != sourceFile.path;
+    final originalExtension = mediaPath.contains('.')
         ? mediaPath.split('.').last.toLowerCase()
         : 'jpg';
-
+    final extension = ownsUploadFile ? 'jpg' : originalExtension;
     final fileName = '${DateTime.now().microsecondsSinceEpoch}.$extension';
-
     final storagePath = '$userId/$fileName';
+    final thumbnailPath = PostMediaUrls.thumbnailPath(storagePath);
+    final thumbnail = mediaType == 'image'
+        ? await MediaImageOptimizer.createThumbnail(
+            uploadFile,
+            maxDimension: 480,
+            quality: 68,
+          )
+        : null;
+    var mainUploaded = false;
+    var thumbnailUploaded = false;
 
     try {
-      await client.storage
-          .from('post-media')
-          .upload(
-            storagePath,
-            file,
-            fileOptions: FileOptions(contentType: _getContentType(extension)),
-          );
+      await client.storage.from('post-media').upload(
+        storagePath,
+        uploadFile,
+        fileOptions: FileOptions(
+          contentType: _getContentType(extension),
+          cacheControl: '1209600',
+          upsert: false,
+        ),
+      );
+      mainUploaded = true;
+
+      if (thumbnail != null) {
+        await client.storage.from('post-media').upload(
+          thumbnailPath,
+          thumbnail,
+          fileOptions: const FileOptions(
+            contentType: 'image/jpeg',
+            cacheControl: '1209600',
+            upsert: false,
+          ),
+        );
+        thumbnailUploaded = true;
+      }
 
       await client.from('posts').insert({
         'user_id': userId,
@@ -53,12 +86,23 @@ class PostRepository {
         'media_path': storagePath,
         'media_type': mediaType,
       });
-    } catch (e) {
-      try {
-        await client.storage.from('post-media').remove([storagePath]);
-      } catch (_) {}
-
+    } catch (_) {
+      if (mainUploaded || thumbnailUploaded) {
+        try {
+          await client.storage.from('post-media').remove([
+            if (mainUploaded) storagePath,
+            if (thumbnailUploaded) thumbnailPath,
+          ]);
+        } catch (_) {}
+      }
       rethrow;
+    } finally {
+      if (ownsUploadFile) {
+        try { await uploadFile.delete(); } catch (_) {}
+      }
+      if (thumbnail != null) {
+        try { await thumbnail.delete(); } catch (_) {}
+      }
     }
   }
 
@@ -218,7 +262,10 @@ class PostRepository {
     final mediaPath = response['media_path'] as String?;
 
     if (mediaPath != null && mediaPath.isNotEmpty) {
-      await client.storage.from('post-media').remove([mediaPath]);
+      await client.storage.from('post-media').remove([
+        mediaPath,
+        PostMediaUrls.thumbnailPath(mediaPath),
+      ]);
     }
   }
 
@@ -232,6 +279,8 @@ class PostRepository {
         return 'image/gif';
       case 'heic':
         return 'image/heic';
+      case 'heif':
+        return 'image/heif';
       case 'mp4':
         return 'video/mp4';
       case 'mov':

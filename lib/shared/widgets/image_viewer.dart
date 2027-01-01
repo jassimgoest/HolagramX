@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../services/media_cache.dart';
+
 /// Full-screen, zoomable photo viewer with a close button.
 Future<void> showImageViewer(
   BuildContext context, {
@@ -22,8 +24,8 @@ Future<void> showImageViewer(
                 boundaryMargin: const EdgeInsets.all(48),
                 child: Hero(
                   tag: heroTag,
-                  child: Image.network(
-                    imageUrl,
+                  child: Image(
+                    image: MediaCache.imageProvider(imageUrl, scope: 'image-viewer'),
                     fit: BoxFit.contain,
                     filterQuality: FilterQuality.high,
                     errorBuilder: (context, error, stackTrace) {

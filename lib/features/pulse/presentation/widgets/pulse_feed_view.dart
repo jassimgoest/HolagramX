@@ -168,9 +168,10 @@ class _PulseFeedViewState extends State<PulseFeedView>
       if (!keep.contains(id)) _discard(id);
     }
 
-    // Prepare the current video first, then the next one.
-    for (final i in [_index, _index + 1]) {
-      if (i >= 0 && i < pulses.length) _prepare(pulses[i]);
+    // Prepare only the visible video. The next video is not downloaded or
+    // initialized until the user swipes to it.
+    if (_index >= 0 && _index < pulses.length) {
+      _prepare(pulses[_index]);
     }
 
     _applyPlayback();

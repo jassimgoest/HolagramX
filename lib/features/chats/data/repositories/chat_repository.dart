@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../shared/utils/media_info.dart';
+import '../../../../shared/services/media_image_optimizer.dart';
 import '../../domain/entities/chat_contact.dart';
 import '../../domain/entities/chat_message.dart';
 import 'chat_notification_service.dart';
@@ -371,63 +372,67 @@ class ChatRepository {
     }
 
     final userId = currentUserId;
-    final file = File(pickedFile.path);
-
-    if (!await file.exists()) {
+    final sourceFile = File(pickedFile.path);
+    if (!await sourceFile.exists()) {
       throw Exception('Selected file was not found.');
     }
 
-    final extension = pickedFile.name.contains('.')
+    final uploadFile = mediaType == 'image'
+        ? await MediaImageOptimizer.optimizeForUpload(
+            sourceFile,
+            maxDimension: 1440,
+            quality: 78,
+          )
+        : sourceFile;
+    final ownsUploadFile = uploadFile.path != sourceFile.path;
+    final originalExtension = pickedFile.name.contains('.')
         ? pickedFile.name.split('.').last.toLowerCase()
         : (mediaType == 'image' ? 'jpg' : 'mp4');
+    final extension = ownsUploadFile
+        ? 'jpg'
+        : originalExtension;
 
-    // Size (and a poster frame for videos) is stored in the file name so the
-    // chat can lay the message out correctly before it downloads anything.
     final info = mediaType == 'image'
-        ? await inspectImage(file)
-        : await inspectVideo(file);
+        ? await inspectImage(uploadFile)
+        : await inspectVideo(uploadFile);
 
     final stem = MediaNameInfo.stem(
       DateTime.now().microsecondsSinceEpoch,
       info,
     );
     final fileName = '$stem.$extension';
-
     final storagePath = '$conversationId/$userId/$fileName';
-    final contentType = _contentType(extension, mediaType);
-
-    await client.storage
-        .from(mediaBucket)
-        .upload(
-          storagePath,
-          file,
-          fileOptions: FileOptions(contentType: contentType, upsert: false),
-        );
-
     final posterPath = MediaNameInfo.thumbnailPath(storagePath);
-    final poster = info.thumbnail;
-
-    if (poster != null) {
-      try {
-        await client.storage
-            .from(mediaBucket)
-            .upload(
-              posterPath,
-              poster,
-              fileOptions: const FileOptions(
-                contentType: 'image/jpeg',
-                upsert: false,
-              ),
-            );
-      } catch (e) {
-        // The file name says a poster exists, so keep both consistent: remove
-        // the video and fail the send instead of leaving a dangling reference.
-        await client.storage.from(mediaBucket).remove([storagePath]);
-        rethrow;
-      }
-    }
+    final contentType = _contentType(extension, mediaType);
+    var mainUploaded = false;
+    var posterUploaded = false;
 
     try {
+      await client.storage.from(mediaBucket).upload(
+        storagePath,
+        uploadFile,
+        fileOptions: FileOptions(
+          contentType: contentType,
+          cacheControl: '1209600',
+          upsert: false,
+        ),
+      );
+      mainUploaded = true;
+
+      final poster = info.thumbnail;
+      if (poster != null) {
+        await client.storage.from(mediaBucket).upload(
+          posterPath,
+          poster,
+          fileOptions: const FileOptions(
+            contentType: 'image/jpeg',
+            cacheControl: '1209600',
+            upsert: false,
+          ),
+        );
+        posterUploaded = true;
+      }
+
       final row = await client
           .from('messages')
           .insert({
@@ -457,11 +462,23 @@ class ChatRepository {
         mediaPath: storagePath,
       );
     } catch (_) {
-      await client.storage.from(mediaBucket).remove([
-        storagePath,
-        if (info.thumbnail != null) posterPath,
-      ]);
+      if (mainUploaded || posterUploaded) {
+        try {
+          await client.storage.from(mediaBucket).remove([
+            if (mainUploaded) storagePath,
+            if (posterUploaded) posterPath,
+          ]);
+        } catch (_) {}
+      }
       rethrow;
+    } finally {
+      if (ownsUploadFile) {
+        try { await uploadFile.delete(); } catch (_) {}
+      }
+      final thumbnail = info.thumbnail;
+      if (thumbnail != null) {
+        try { await thumbnail.delete(); } catch (_) {}
+      }
     }
   }
 
@@ -515,6 +532,7 @@ class ChatRepository {
       'webp': 'image/webp',
       'gif': 'image/gif',
       'heic': 'image/heic',
+      'heif': 'image/heif',
     };
 
     const videoTypes = {

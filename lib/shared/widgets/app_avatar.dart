@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../utils/image_sizing.dart';
+import '../services/media_cache.dart';
 
 /// Round avatar that shows the user's photo, or their initial as a fallback.
 class AppAvatar extends StatelessWidget {
@@ -45,13 +46,17 @@ class AppAvatar extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: hasImage
-          ? Image.network(
-              url,
+          ? Image(
+              image: MediaCache.imageProvider(
+                url,
+                scope: 'avatar',
+                cacheWidth: imageCacheWidth(context, size),
+              ),
               width: size,
               height: size,
               fit: BoxFit.cover,
-              cacheWidth: imageCacheWidth(context, size),
               filterQuality: FilterQuality.medium,
+              gaplessPlayback: true,
               errorBuilder: (context, error, stackTrace) => _fallback(),
             )
           : _fallback(),

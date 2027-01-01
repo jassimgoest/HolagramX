@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/utils/media_info.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../../../../shared/widgets/video_viewer_page.dart';
 import '../widgets/chat_media_widgets.dart';
 import '../../domain/entities/chat_contact.dart';
@@ -185,9 +186,9 @@ class _ChatPageState extends State<ChatPage> {
       if (selectedType == 'image') {
         file = await imagePicker.pickImage(
           source: ImageSource.gallery,
-          imageQuality: 90,
-          maxWidth: 2048,
-          maxHeight: 2048,
+          imageQuality: 82,
+          maxWidth: 1440,
+          maxHeight: 1440,
         );
       } else {
         file = await imagePicker.pickVideo(
@@ -323,9 +324,14 @@ class _ChatPageState extends State<ChatPage> {
 
     final heroTag = 'chat-photo-${message.id}';
 
+    final info = MediaNameInfo.parse(path);
+
     return ChatImageMessage(
-      urlFuture: widget.controller.getMediaUrl(path),
-      aspectRatio: MediaNameInfo.parse(path).aspectRatio,
+      urlFuture: info.hasThumbnail
+          ? widget.controller.getMediaUrl(MediaNameInfo.thumbnailPath(path))
+          : widget.controller.getMediaUrl(path),
+      fullUrlFuture: widget.controller.getMediaUrl(path),
+      aspectRatio: info.aspectRatio,
       heroTag: heroTag,
       timeLabel: TimeOfDay.fromDateTime(message.createdAt).format(context),
       isMe: message.isMe,
@@ -354,8 +360,8 @@ class _ChatPageState extends State<ChatPage> {
                   boundaryMargin: const EdgeInsets.all(48),
                   child: Hero(
                     tag: heroTag,
-                    child: Image.network(
-                      imageUrl,
+                    child: Image(
+                      image: MediaCache.imageProvider(imageUrl, scope: 'chat-full-image'),
                       fit: BoxFit.contain,
                       filterQuality: FilterQuality.high,
                       errorBuilder: (context, error, stackTrace) {
@@ -620,7 +626,7 @@ class _ChatPageState extends State<ChatPage> {
                 backgroundImage:
                     widget.contact.avatarUrl != null &&
                         widget.contact.avatarUrl!.isNotEmpty
-                    ? NetworkImage(widget.contact.avatarUrl!)
+                    ? MediaCache.imageProvider(widget.contact.avatarUrl!, scope: 'avatar')
                     : null,
                 child:
                     widget.contact.avatarUrl == null ||

@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/utils/media_info.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../../../../shared/widgets/image_viewer.dart';
 import '../../../../shared/widgets/video_viewer_page.dart';
 import '../widgets/chat_media_widgets.dart';
@@ -686,9 +687,9 @@ class _GroupChatPageState extends State<GroupChatPage> {
       final file = type == 'image'
           ? await _picker.pickImage(
               source: ImageSource.gallery,
-              imageQuality: 90,
-              maxWidth: 2048,
-              maxHeight: 2048,
+              imageQuality: 82,
+              maxWidth: 1440,
+              maxHeight: 1440,
             )
           : await _picker.pickVideo(
               source: ImageSource.gallery,
@@ -850,7 +851,10 @@ class _GroupChatPageState extends State<GroupChatPage> {
 
     return ChatImageMessage(
       width: mediaWidth,
-      urlFuture: _repository.getMediaUrl(path),
+      urlFuture: info.hasThumbnail
+          ? _repository.getMediaUrl(MediaNameInfo.thumbnailPath(path))
+          : _repository.getMediaUrl(path),
+      fullUrlFuture: _repository.getMediaUrl(path),
       aspectRatio: info.aspectRatio,
       heroTag: heroTag,
       timeLabel: '',
@@ -1191,7 +1195,7 @@ class _PersonAvatar extends StatelessWidget {
     return CircleAvatar(
       radius: size,
       backgroundColor: AppColors.surfaceLight,
-      backgroundImage: url != null && url.isNotEmpty ? NetworkImage(url) : null,
+      backgroundImage: url != null && url.isNotEmpty ? MediaCache.imageProvider(url, scope: 'group-avatar') : null,
       child: url == null || url.isEmpty
           ? Text(
               person.name.isNotEmpty ? person.name[0].toUpperCase() : '?',

@@ -150,8 +150,8 @@ class _PulseComposerState extends State<PulseComposer> {
       final path = await VideoThumbnail.thumbnailFile(
         video: video.path,
         imageFormat: ImageFormat.JPEG,
-        maxWidth: 720,
-        quality: 80,
+        maxWidth: 480,
+        quality: 68,
         timeMs: 300,
       );
 

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:video_thumbnail/video_thumbnail.dart';
 
 import 'media_name.dart';
+import '../services/media_image_optimizer.dart';
 
 export 'media_name.dart';
 
@@ -31,8 +32,17 @@ Future<({int width, int height})?> readImageSize(File file) async {
 /// Collects size information for a photo.
 Future<MediaInfo> inspectImage(File file) async {
   final size = await readImageSize(file);
+  final thumbnail = await MediaImageOptimizer.createThumbnail(
+    file,
+    maxDimension: 480,
+    quality: 68,
+  );
 
-  return MediaInfo(width: size?.width, height: size?.height);
+  return MediaInfo(
+    width: size?.width,
+    height: size?.height,
+    thumbnail: thumbnail,
+  );
 }
 
 /// Creates a poster frame for a video and reads its size. Never throws: a
@@ -42,8 +52,8 @@ Future<MediaInfo> inspectVideo(File file) async {
     final path = await VideoThumbnail.thumbnailFile(
       video: file.path,
       imageFormat: ImageFormat.JPEG,
-      maxWidth: 640,
-      quality: 78,
+      maxWidth: 480,
+      quality: 68,
       timeMs: 300,
     );
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/utils/image_sizing.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../../../../shared/widgets/motion.dart';
 import '../../../chats/presentation/controllers/chat_controller.dart';
 import '../../data/repositories/post_media_urls.dart';
@@ -82,29 +83,31 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
     _scheduledPostId = null;
   }
 
-  /// Starts downloading the next two photos while the user is still reading
-  /// this one, so scrolling never shows an empty box.
+  /// Pre-caches only the next post's small thumbnail to avoid downloading
+  /// several unseen media files ahead of the reader.
   void _precacheAhead(BuildContext context, List<Post> posts, int index) {
     final width = imageCacheWidth(context, MediaQuery.sizeOf(context).width);
+    final nextIndex = index + 1;
+    if (nextIndex >= posts.length) return;
 
-    for (var i = index + 1; i <= index + 2 && i < posts.length; i++) {
-      final next = posts[i];
+    final next = posts[nextIndex];
+    if (next.mediaType != 'image' || next.mediaPath.isEmpty) return;
+    if (!_precachedPostIds.add(next.id)) return;
 
-      if (next.mediaType != 'image' || next.mediaPath.isEmpty) continue;
-      if (!_precachedPostIds.add(next.id)) continue;
+    PostMediaUrls.displaySigned(next.mediaPath)
+        .then<void>((url) async {
+          if (!context.mounted) return;
 
-      PostMediaUrls.signed(next.mediaPath)
-          .then<void>((url) async {
-            if (!context.mounted) return;
-
-            await precacheImage(
-              ResizeImage(NetworkImage(url), width: width),
-              context,
-              onError: (error, stackTrace) {},
-            );
-          })
-          .catchError((Object error) {});
-    }
+          await precacheImage(
+            ResizeImage(
+              MediaCache.imageProvider(url, scope: 'post'),
+              width: width,
+            ),
+            context,
+            onError: (error, stackTrace) {},
+          );
+        })
+        .catchError((Object error) {});
   }
 
   @override

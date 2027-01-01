@@ -12,6 +12,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/utils/image_sizing.dart';
+import '../../../../shared/services/media_cache.dart';
 import '../../../../shared/widgets/motion.dart';
 import '../../../chats/presentation/controllers/chat_controller.dart';
 import '../../../posts/data/repositories/post_repository.dart';
@@ -271,8 +272,9 @@ class _ProfilePageState extends State<ProfilePage>
     try {
       final XFile? image = await _picker.pickImage(
         source: ImageSource.gallery,
-        imageQuality: 90,
-        maxWidth: 2000,
+        imageQuality: 80,
+        maxWidth: 512,
+        maxHeight: 512,
       );
 
       if (image == null || !mounted) return;
@@ -280,7 +282,9 @@ class _ProfilePageState extends State<ProfilePage>
       final CroppedFile? croppedImage = await _cropper.cropImage(
         sourcePath: image.path,
         compressFormat: ImageCompressFormat.jpg,
-        compressQuality: 90,
+        compressQuality: 80,
+        maxWidth: 512,
+        maxHeight: 512,
         aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
         uiSettings: [
           AndroidUiSettings(
@@ -336,6 +340,7 @@ class _ProfilePageState extends State<ProfilePage>
             savedImage,
             fileOptions: const FileOptions(
               contentType: 'image/jpeg',
+              cacheControl: '1209600',
               upsert: false,
             ),
           );
@@ -383,7 +388,7 @@ class _ProfilePageState extends State<ProfilePage>
 
   ImageProvider? get profileImageProvider {
     if (avatarUrl != null && avatarUrl!.isNotEmpty) {
-      return NetworkImage(avatarUrl!);
+      return MediaCache.imageProvider(avatarUrl!, scope: 'avatar');
     }
 
     if (imagePath != null && File(imagePath!).existsSync()) {
