@@ -57,6 +57,7 @@ class _CallScreenState extends State<CallScreen> with RouteAware {
   bool _microphoneEnabled = true;
   bool _cameraEnabled = true;
   bool _speakerEnabled = false;
+  bool _speakerRouteChanging = false;
   String _statusText = 'Connecting securely…';
   String? _errorText;
 
@@ -177,11 +178,16 @@ class _CallScreenState extends State<CallScreen> with RouteAware {
     Room? room;
     try {
       room = Room(
-        roomOptions: const RoomOptions(
+        roomOptions: RoomOptions(
+          // Set the requested route before LiveKit starts its native audio
+          // session. We also apply it again after microphone activation below.
+          defaultAudioOutputOptions: AudioOutputOptions(
+            speakerOn: _speakerEnabled,
+          ),
           adaptiveStream: true,
           dynacast: true,
           enableFlexFec: true,
-          defaultVideoPublishOptions: VideoPublishOptions(
+          defaultVideoPublishOptions: const VideoPublishOptions(
             simulcast: true,
             videoEncoding: VideoEncoding(
               maxBitrate: 1000000,
@@ -208,13 +214,10 @@ class _CallScreenState extends State<CallScreen> with RouteAware {
           debugPrint('HolagramX video camera unavailable; continuing with audio: $cameraError');
         }
       }
-      if (!kIsWeb) {
-        try {
-          await AudioManager.instance.setSpeakerOutputPreferred(_speakerEnabled);
-        } catch (audioRouteError) {
-          debugPrint('HolagramX speaker route could not be selected: $audioRouteError');
-        }
-      }
+      // Enabling the microphone activates the Android communication audio
+      // session. Re-apply the user's choice now so it wins over the initial
+      // platform default (which may otherwise select the wrong output).
+      await _applyAudioRoute(_speakerEnabled, phase: 'after-microphone');
 
       if (!mounted) {
         await room.disconnect();
@@ -249,6 +252,9 @@ class _CallScreenState extends State<CallScreen> with RouteAware {
           debugPrint('HolagramX could not update native call state: $error');
         }
       }
+      // CallKit may update Android's communication state. Re-apply the route
+      // once more after it has marked the call as connected.
+      await _applyAudioRoute(_speakerEnabled, phase: 'after-callkit');
       setState(() {
         _connected = true;
         _connecting = false;
@@ -300,44 +306,94 @@ class _CallScreenState extends State<CallScreen> with RouteAware {
     }
   }
 
+  Future<void> _applyAudioRoute(bool speaker, {required String phase}) async {
+    if (kIsWeb || !AudioManager.instance.canSwitchSpeakerphone) return;
+
+    try {
+      // On Android an external headset normally takes priority. Force the
+      // speaker only when the user explicitly selects Speaker; false returns
+      // to the system's normal communication route (earpiece when no headset
+      // is connected).
+      await AudioManager.instance.setSpeakerOutputPreferred(
+        speaker,
+        force: speaker,
+      );
+      debugPrint(
+        'HolagramX audio route [$phase]: requested=${speaker ? 'speaker' : 'earpiece'}, '
+        'preferred=${AudioManager.instance.isSpeakerOutputPreferred}, '
+        'forced=${AudioManager.instance.isSpeakerOutputForced}',
+      );
+    } catch (error) {
+      // Audio routing is best-effort and must never tear down a working call.
+      debugPrint('HolagramX audio route [$phase] failed: $error');
+    }
+  }
+
   Future<void> _toggleSpeaker() async {
+    if (_speakerRouteChanging || _ending) return;
+
+    _speakerRouteChanging = true;
     final next = !_speakerEnabled;
     try {
-      if (!kIsWeb) {
-        await AudioManager.instance.setSpeakerOutputPreferred(next);
+      await _applyAudioRoute(next, phase: 'user-toggle');
+      if (mounted) {
+        setState(() {
+          _speakerEnabled = AudioManager.instance.canSwitchSpeakerphone
+              ? AudioManager.instance.isSpeakerOutputPreferred
+              : next;
+        });
       }
-      if (mounted) setState(() => _speakerEnabled = next);
     } catch (error) {
       _showMessage('Audio output could not be changed: $error');
+    } finally {
+      _speakerRouteChanging = false;
     }
   }
 
   Future<void> _finishCall({bool cancel = false}) async {
     if (_ending) return;
     _ending = true;
-    try {
-      if (widget.isGroupCall) {
-        if (widget.isGroupCallOwner) {
-          await _repository.endGroupCall(widget.callId);
-        } else {
-          await _repository.leaveGroupCall(widget.callId);
-        }
-      } else if (cancel && widget.isOutgoing) {
-        await _repository.cancelCall(widget.callId);
-      } else {
-        await _repository.endCall(widget.callId);
-      }
-    } catch (error) {
-      debugPrint('HolagramX could not update call status: $error');
-    }
-    await _closeRoom();
-    if (_supportsSystemCalls) {
+
+    // Stop local timers and remove the call UI immediately. Server status,
+    // LiveKit disconnect and native CallKit cleanup run in parallel so slow
+    // network/native teardown cannot keep the user waiting on this screen.
+    _ringTimer?.cancel();
+    _callStatePollTimer?.cancel();
+    _callStatePollTimer = null;
+    _durationTimer?.cancel();
+
+    final Future<void> serverEnd = () async {
       try {
-        await FlutterCallkitIncoming.endCall(widget.callId);
-      } catch (_) {}
-    }
+        if (widget.isGroupCall) {
+          if (widget.isGroupCallOwner) {
+            await _repository.endGroupCall(widget.callId);
+          } else {
+            await _repository.leaveGroupCall(widget.callId);
+          }
+        } else if (cancel && widget.isOutgoing) {
+          await _repository.cancelCall(widget.callId);
+        } else {
+          await _repository.endCall(widget.callId);
+        }
+      } catch (error) {
+        debugPrint('HolagramX could not update call status: $error');
+      }
+    }();
+
+    final localCleanup = _closeRoom();
+    final nativeCleanup = _supportsSystemCalls
+        ? FlutterCallkitIncoming.endCall(widget.callId).catchError((Object error) {
+            debugPrint('HolagramX native call cleanup failed: $error');
+          })
+        : Future<void>.value();
+
     CallCoordinator.instance.clearActiveCall(widget.callId);
     _popCallRoute();
+
+    // Keep the in-flight operations alive after the route is gone.
+    unawaited(() async {
+      await Future.wait<void>([serverEnd, localCleanup, nativeCleanup]);
+    }());
   }
 
   void _finishFromRemote(String status) {
@@ -408,6 +464,9 @@ class _CallScreenState extends State<CallScreen> with RouteAware {
   @override
   void didPopNext() {
     CallCoordinator.instance.setCallMinimized(widget.callId, false);
+    if (_connected && !_ending) {
+      unawaited(_applyAudioRoute(_speakerEnabled, phase: 'return-to-call'));
+    }
   }
 
   Future<void> _closeRoom() async {
@@ -745,7 +804,7 @@ class _CallScreenState extends State<CallScreen> with RouteAware {
                           ),
                         _control(
                           icon: _speakerEnabled ? Icons.volume_up_rounded : Icons.hearing_rounded,
-                          label: 'Speaker',
+                          label: _speakerEnabled ? 'Speaker' : 'Earpiece',
                           selected: _speakerEnabled,
                           onPressed: _toggleSpeaker,
                         ),

@@ -24,11 +24,11 @@ class ActiveCallInfo {
   });
 
   ActiveCallInfo copyWith({bool? minimized}) => ActiveCallInfo(
-        id: id,
-        title: title,
-        callType: callType,
-        minimized: minimized ?? this.minimized,
-      );
+    id: id,
+    title: title,
+    callType: callType,
+    minimized: minimized ?? this.minimized,
+  );
 }
 
 /// App-wide call routing. Incoming calls are observed outside the chat page,
@@ -37,7 +37,8 @@ class CallCoordinator with WidgetsBindingObserver {
   CallCoordinator._();
 
   static final CallCoordinator instance = CallCoordinator._();
-  static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
   static final ValueNotifier<CallInvitation?> pendingIncoming =
       ValueNotifier<CallInvitation?>(null);
   static final ValueNotifier<ActiveCallInfo?> activeCall =
@@ -60,6 +61,8 @@ class CallCoordinator with WidgetsBindingObserver {
   final Set<String> _locallyAcceptedCallIds = <String>{};
   final Set<String> _programmaticSystemEndIds = <String>{};
   final Set<String> _openingCallScreenIds = <String>{};
+  static final Map<String, Future<bool>> _systemCallPresentations = {};
+  String? _systemIncomingCallId;
   Timer? _incomingExpiryTimer;
 
   SupabaseClient get _client => Supabase.instance.client;
@@ -107,7 +110,8 @@ class CallCoordinator with WidgetsBindingObserver {
     if (supportsSystemCalls) {
       _callKitSubscription = FlutterCallkitIncoming.onEvent.listen(
         _handleCallKitEvent,
-        onError: (Object error) => debugPrint('HolagramX CallKit event error: $error'),
+        onError: (Object error) =>
+            debugPrint('HolagramX CallKit event error: $error'),
       );
     }
     _authSubscription = _client.auth.onAuthStateChange.listen((_) {
@@ -134,7 +138,8 @@ class CallCoordinator with WidgetsBindingObserver {
     _listeningUserId = userId;
     final oldChannel = _incomingChannel;
     final oldGroupChannel = _incomingGroupChannel;
-    final oldIncomingCallId = pendingIncoming.value?.id;
+    final oldIncomingCallId =
+        pendingIncoming.value?.id ?? _systemIncomingCallId;
     _incomingChannel = null;
     _incomingGroupChannel = null;
     _incomingExpiryTimer?.cancel();
@@ -160,9 +165,11 @@ class CallCoordinator with WidgetsBindingObserver {
             value: userId,
           ),
           callback: (payload) {
-            unawaited(_handleIncomingCallRow(
-              Map<String, dynamic>.from(payload.newRecord),
-            ));
+            unawaited(
+              _handleIncomingCallRow(
+                Map<String, dynamic>.from(payload.newRecord),
+              ),
+            );
           },
         )
         .onPostgresChanges(
@@ -188,7 +195,8 @@ class CallCoordinator with WidgetsBindingObserver {
             // the call expires, or the call is ended from another device.
             if (status != 'ringing') {
               final wasAcceptedOnThisDevice =
-                  status == 'accepted' && _locallyAcceptedCallIds.contains(callId);
+                  status == 'accepted' &&
+                  _locallyAcceptedCallIds.contains(callId);
               if (!wasAcceptedOnThisDevice) {
                 unawaited(_endSystemCall(callId));
               }
@@ -235,7 +243,9 @@ class CallCoordinator with WidgetsBindingObserver {
           callback: (payload) {
             final row = Map<String, dynamic>.from(payload.newRecord);
             final callId = row['call_id']?.toString() ?? '';
-            if (callId.isEmpty || row['status']?.toString() == 'invited') return;
+            if (callId.isEmpty || row['status']?.toString() == 'invited') {
+              return;
+            }
             if (pendingIncoming.value?.id == callId) {
               _incomingExpiryTimer?.cancel();
               pendingIncoming.value = null;
@@ -287,13 +297,19 @@ class CallCoordinator with WidgetsBindingObserver {
             await _endSystemCall(activeCall.id);
             continue;
           }
-          invitation = await _invitationFromCallRow(row, extra: activeCall.extra);
+          invitation = await _invitationFromCallRow(
+            row,
+            extra: activeCall.extra,
+          );
           await _joinAcceptedCall(invitation);
           return;
         } else {
           row = await _repository.getCall(activeCall.id);
           if (row['callee_id']?.toString() != userId) continue;
-          invitation = await _invitationFromCallRow(row, extra: activeCall.extra);
+          invitation = await _invitationFromCallRow(
+            row,
+            extra: activeCall.extra,
+          );
           final status = row['status']?.toString();
           if (status == 'ringing') {
             await _acceptInvitation(invitation);
@@ -319,7 +335,8 @@ class CallCoordinator with WidgetsBindingObserver {
       extra,
       fallbackId: row['id']?.toString(),
     );
-    final callerId = row['caller_id']?.toString() ??
+    final callerId =
+        row['caller_id']?.toString() ??
         row['created_by']?.toString() ??
         fromExtra.callerId;
     var callerName = fromExtra.callerName;
@@ -345,11 +362,13 @@ class CallCoordinator with WidgetsBindingObserver {
       callerId: callerId,
       callerName: callerName,
       callerAvatarUrl: callerAvatar,
-      conversationId: row['conversation_id']?.toString() ?? fromExtra.conversationId,
+      conversationId:
+          row['conversation_id']?.toString() ?? fromExtra.conversationId,
       groupId: row['group_id']?.toString() ?? fromExtra.groupId,
       groupName: _groupNameFromRow(row) ?? fromExtra.groupName,
       callType: row['call_type']?.toString() ?? fromExtra.callType,
-      expiresAt: DateTime.tryParse(row['expires_at']?.toString() ?? '') ??
+      expiresAt:
+          DateTime.tryParse(row['expires_at']?.toString() ?? '') ??
           fromExtra.expiresAt,
     );
   }
@@ -417,6 +436,7 @@ class CallCoordinator with WidgetsBindingObserver {
   }
 
   Future<void> _endSystemCall(String callId) async {
+    if (_systemIncomingCallId == callId) _systemIncomingCallId = null;
     if (!supportsSystemCalls || callId.isEmpty) return;
     try {
       _programmaticSystemEndIds.add(callId);
@@ -467,14 +487,20 @@ class CallCoordinator with WidgetsBindingObserver {
           .limit(1)
           .maybeSingle();
       if (groupInvite != null) {
-        final groupCall = await _repository.getGroupCall(groupInvite['call_id'].toString());
+        final groupCall = await _repository.getGroupCall(
+          groupInvite['call_id'].toString(),
+        );
         final groupRelation = groupCall['chat_groups'];
         final groupName = groupRelation is Map
             ? groupRelation['name']?.toString()
-            : groupRelation is List && groupRelation.isNotEmpty && groupRelation.first is Map
-                ? (groupRelation.first as Map)['name']?.toString()
-                : 'Group call';
-        final createdAt = DateTime.tryParse(groupCall['created_at']?.toString() ?? '');
+            : groupRelation is List &&
+                  groupRelation.isNotEmpty &&
+                  groupRelation.first is Map
+            ? (groupRelation.first as Map)['name']?.toString()
+            : 'Group call';
+        final createdAt = DateTime.tryParse(
+          groupCall['created_at']?.toString() ?? '',
+        );
         final expiresAt = createdAt?.add(const Duration(seconds: 45));
         if (groupCall['status'] == 'active' &&
             (expiresAt == null || expiresAt.isAfter(DateTime.now().toUtc()))) {
@@ -491,17 +517,21 @@ class CallCoordinator with WidgetsBindingObserver {
               .maybeSingle();
           final fullName = profile?['full_name']?.toString().trim() ?? '';
           final username = profile?['username']?.toString().trim() ?? '';
-          await _presentIncoming(CallInvitation(
-            id: groupCall['id'].toString(),
-            callerId: callerId,
-            callerName: fullName.isNotEmpty ? fullName : (username.isNotEmpty ? username : 'HolagramX user'),
-            callerAvatarUrl: profile?['avatar_url']?.toString(),
-            conversationId: '',
-            groupId: groupCall['group_id']?.toString(),
-            groupName: groupName,
-            callType: groupCall['call_type']?.toString() ?? 'audio',
-            expiresAt: expiresAt,
-          ));
+          await _presentIncoming(
+            CallInvitation(
+              id: groupCall['id'].toString(),
+              callerId: callerId,
+              callerName: fullName.isNotEmpty
+                  ? fullName
+                  : (username.isNotEmpty ? username : 'HolagramX user'),
+              callerAvatarUrl: profile?['avatar_url']?.toString(),
+              conversationId: '',
+              groupId: groupCall['group_id']?.toString(),
+              groupName: groupName,
+              callType: groupCall['call_type']?.toString() ?? 'audio',
+              expiresAt: expiresAt,
+            ),
+          );
         }
       }
     } catch (error) {
@@ -518,9 +548,13 @@ class CallCoordinator with WidgetsBindingObserver {
     try {
       final groupCall = await _repository.getGroupCall(callId);
       if (groupCall['status']?.toString() != 'active') return;
-      final createdAt = DateTime.tryParse(groupCall['created_at']?.toString() ?? '');
+      final createdAt = DateTime.tryParse(
+        groupCall['created_at']?.toString() ?? '',
+      );
       final expiresAt = createdAt?.add(const Duration(seconds: 45));
-      if (expiresAt != null && !expiresAt.isAfter(DateTime.now().toUtc())) return;
+      if (expiresAt != null && !expiresAt.isAfter(DateTime.now().toUtc())) {
+        return;
+      }
 
       if (supportsSystemCalls) {
         final nativeCalls = await FlutterCallkitIncoming.activeCalls();
@@ -531,25 +565,27 @@ class CallCoordinator with WidgetsBindingObserver {
       final profile = callerId.isEmpty
           ? null
           : await _client
-              .from('profiles')
-              .select('full_name, username, avatar_url')
-              .eq('id', callerId)
-              .maybeSingle();
+                .from('profiles')
+                .select('full_name, username, avatar_url')
+                .eq('id', callerId)
+                .maybeSingle();
       final fullName = profile?['full_name']?.toString().trim() ?? '';
       final username = profile?['username']?.toString().trim() ?? '';
-      await _presentIncoming(CallInvitation(
-        id: callId,
-        callerId: callerId,
-        callerName: fullName.isNotEmpty
-            ? fullName
-            : (username.isNotEmpty ? username : 'HolagramX user'),
-        callerAvatarUrl: profile?['avatar_url']?.toString(),
-        conversationId: '',
-        groupId: groupCall['group_id']?.toString(),
-        groupName: _groupNameFromRow(groupCall) ?? 'Group call',
-        callType: groupCall['call_type']?.toString() ?? 'audio',
-        expiresAt: expiresAt,
-      ));
+      await _presentIncoming(
+        CallInvitation(
+          id: callId,
+          callerId: callerId,
+          callerName: fullName.isNotEmpty
+              ? fullName
+              : (username.isNotEmpty ? username : 'HolagramX user'),
+          callerAvatarUrl: profile?['avatar_url']?.toString(),
+          conversationId: '',
+          groupId: groupCall['group_id']?.toString(),
+          groupName: _groupNameFromRow(groupCall) ?? 'Group call',
+          callType: groupCall['call_type']?.toString() ?? 'audio',
+          expiresAt: expiresAt,
+        ),
+      );
     } catch (error) {
       debugPrint('HolagramX could not show group call invitation: $error');
     }
@@ -616,7 +652,11 @@ class CallCoordinator with WidgetsBindingObserver {
   }
 
   Future<void> _presentIncoming(CallInvitation invitation) async {
-    if (_client.auth.currentUser == null) return;
+    if (_client.auth.currentUser == null ||
+        _locallyAcceptedCallIds.contains(invitation.id) ||
+        activeCall.value != null) {
+      return;
+    }
     if (invitation.expiresAt != null &&
         !invitation.expiresAt!.isAfter(DateTime.now().toUtc())) {
       if (invitation.isGroup) {
@@ -627,11 +667,21 @@ class CallCoordinator with WidgetsBindingObserver {
       return;
     }
 
-    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed || kIsWeb) {
+    if (supportsSystemCalls && await _showSystemCall(invitation)) {
+      _systemIncomingCallId = invitation.id;
+      _incomingExpiryTimer?.cancel();
+      pendingIncoming.value = null;
+      return;
+    }
+
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed ||
+        kIsWeb ||
+        supportsSystemCalls) {
       if (pendingIncoming.value?.id == invitation.id) return;
       _incomingExpiryTimer?.cancel();
       pendingIncoming.value = invitation;
-      final remaining = invitation.expiresAt?.difference(DateTime.now().toUtc()) ??
+      final remaining =
+          invitation.expiresAt?.difference(DateTime.now().toUtc()) ??
           const Duration(seconds: 45);
       _incomingExpiryTimer = Timer(
         remaining.isNegative ? Duration.zero : remaining,
@@ -654,11 +704,21 @@ class CallCoordinator with WidgetsBindingObserver {
     }
   }
 
-  static Future<void> _showSystemCall(CallInvitation invitation) async {
+  static Future<bool> _showSystemCall(CallInvitation invitation) {
     if (!supportsSystemCalls) {
       pendingIncoming.value = invitation;
-      return;
+      return Future.value(false);
     }
+    final pending = _systemCallPresentations[invitation.id];
+    if (pending != null) return pending;
+    final presentation = _showSystemCallOnce(invitation).whenComplete(() {
+      _systemCallPresentations.remove(invitation.id);
+    });
+    _systemCallPresentations[invitation.id] = presentation;
+    return presentation;
+  }
+
+  static Future<bool> _showSystemCallOnce(CallInvitation invitation) async {
     final params = CallKitParams(
       id: invitation.id,
       nameCaller: invitation.isGroup
@@ -668,7 +728,12 @@ class CallCoordinator with WidgetsBindingObserver {
       avatar: invitation.callerAvatarUrl,
       handle: 'HolagramX',
       type: invitation.isVideo ? 1 : 0,
-      duration: 45000,
+      duration:
+          (invitation.expiresAt
+                      ?.difference(DateTime.now().toUtc())
+                      .inMilliseconds ??
+                  45000)
+              .clamp(1, 45000),
       missedCallNotification: const NotificationParams(
         showNotification: true,
         isShowCallback: false,
@@ -677,11 +742,11 @@ class CallCoordinator with WidgetsBindingObserver {
       android: const AndroidParams(
         isCustomNotification: true,
         isShowLogo: false,
-        ringtonePath: 'system_ringtone_default',
+        ringtonePath: 'holagramx_call_ringtone',
         backgroundColor: '#101512',
         actionColor: '#A8E6C3',
         textColor: '#F0EBDD',
-        incomingCallNotificationChannelName: 'HolagramX Calls',
+        incomingCallNotificationChannelName: 'HolagramX Incoming Calls (Sound)',
         missedCallNotificationChannelName: 'HolagramX Missed Calls',
         isShowCallID: false,
         isShowFullLockedScreen: true,
@@ -701,9 +766,17 @@ class CallCoordinator with WidgetsBindingObserver {
       extra: invitation.toMap(),
     );
     try {
+      final nativeCalls = await FlutterCallkitIncoming.activeCalls();
+      if (nativeCalls.any((call) => call.id == invitation.id)) return true;
+      if (invitation.expiresAt != null &&
+          !invitation.expiresAt!.isAfter(DateTime.now().toUtc())) {
+        return false;
+      }
       await FlutterCallkitIncoming.showCallkitIncoming(params);
+      return true;
     } catch (error) {
       debugPrint('HolagramX could not show system incoming call: $error');
+      return false;
     }
   }
 
@@ -712,6 +785,8 @@ class CallCoordinator with WidgetsBindingObserver {
     required String peerName,
     required String? peerAvatarUrl,
     required String callType,
+    bool isGroupCall = false,
+    String? groupId,
   }) async {
     if (!supportsSystemCalls) return;
     try {
@@ -735,11 +810,14 @@ class CallCoordinator with WidgetsBindingObserver {
             backgroundColor: '#101512',
             actionColor: '#A8E6C3',
             textColor: '#F0EBDD',
-            incomingCallNotificationChannelName: 'HolagramX Calls',
+            incomingCallNotificationChannelName: 'HolagramX Outgoing Calls',
           ),
           extra: <String, dynamic>{
             'call_id': callId,
             'call_type': callType,
+            'is_group_call': isGroupCall ? 'true' : 'false',
+            if (isGroupCall && groupId != null) 'group_id': groupId,
+            if (isGroupCall) 'group_name': peerName,
           },
         ),
       );
@@ -786,6 +864,7 @@ class CallCoordinator with WidgetsBindingObserver {
         event.callKitParams.extra,
         fallbackId: event.callKitParams.id,
       );
+      if (_systemIncomingCallId == invitation.id) _systemIncomingCallId = null;
       try {
         if (invitation.isGroup) {
           await _repository.declineGroupCall(invitation.id);
@@ -804,6 +883,7 @@ class CallCoordinator with WidgetsBindingObserver {
       // events (unlike accept/decline/end events, it has no CallKitParams).
       // Resolve the call type from Supabase before updating its status.
       final callId = event.id;
+      if (_systemIncomingCallId == callId) _systemIncomingCallId = null;
       try {
         if (await _repository.isGroupCall(callId)) {
           await _repository.declineGroupCall(callId);
@@ -849,6 +929,7 @@ class CallCoordinator with WidgetsBindingObserver {
     if (_accepting || invitation.id.isEmpty) return;
     _accepting = true;
     _locallyAcceptedCallIds.add(invitation.id);
+    if (_systemIncomingCallId == invitation.id) _systemIncomingCallId = null;
     pendingIncoming.value = null;
     try {
       final result = invitation.isGroup
@@ -905,7 +986,9 @@ class CallCoordinator with WidgetsBindingObserver {
           await _endSystemCall(invitation.id);
         }
       } catch (restoreError) {
-        debugPrint('HolagramX could not restore incoming call UI: $restoreError');
+        debugPrint(
+          'HolagramX could not restore incoming call UI: $restoreError',
+        );
       }
       debugPrint('HolagramX could not answer call: $error');
     } finally {

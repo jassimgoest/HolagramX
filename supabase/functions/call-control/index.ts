@@ -8,6 +8,42 @@ declare const Deno: {
   serve(handler: (request: Request) => Response | Promise<Response>): void;
 };
 
+declare const EdgeRuntime: {
+  waitUntil(promise: Promise<unknown>): void;
+} | undefined;
+
+function scheduleCallPush(
+  supabaseUrl: string,
+  anonKey: string,
+  jwt: string,
+  payload: Record<string, string>,
+  label: string,
+): void {
+  const delivery = fetch(`${supabaseUrl}/functions/v1/send-message-notification`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${jwt}`,
+      apikey: anonKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  }).then(async (response) => {
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      console.error(`${label} push was not accepted:`, response.status, detail);
+    }
+  }).catch((error) => {
+    console.error(`${label} push failed:`, error);
+  });
+
+  // Keep delivery alive after returning the call credentials to the caller.
+  if (typeof EdgeRuntime !== "undefined") {
+    EdgeRuntime.waitUntil(delivery);
+  } else {
+    void delivery;
+  }
+}
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -123,24 +159,15 @@ Deno.serve(async (request) => {
         throw participantsError;
       }
 
-      // The notification function checks caller identity and calculates the
-      // invited recipients from group_call_participants, not client input.
-      try {
-        const notifyResponse = await fetch(`${supabaseUrl}/functions/v1/send-message-notification`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${jwt}`,
-            apikey: anonKey,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ kind: "group_call", call_id: newCallId }),
-        });
-        if (!notifyResponse.ok) {
-          console.error("Group call push was not accepted:", notifyResponse.status);
-        }
-      } catch (notifyError) {
-        console.error("Group call push failed:", notifyError);
-      }
+      // Push delivery is best-effort and must not delay opening the caller's
+      // call screen. EdgeRuntime keeps this request alive after the response.
+      scheduleCallPush(
+        supabaseUrl,
+        anonKey,
+        jwt,
+        { kind: "group_call", call_id: newCallId },
+        "Group call",
+      );
 
       return await createGroupJoinCredentials(groupCall, userId, group.name, admin);
     }
@@ -167,24 +194,18 @@ Deno.serve(async (request) => {
         return json({ error: "The direct call could not be created." }, 500);
       }
 
-      // Push delivery is best-effort. The call row is already created and
-      // Realtime remains the foreground fallback if FCM is unavailable.
-      try {
-        const notifyResponse = await fetch(`${supabaseUrl}/functions/v1/send-message-notification`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${jwt}`,
-            apikey: anonKey,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ kind: "call", call_id: String((createdCall as Record<string, unknown>).id ?? "") }),
-        });
-        if (!notifyResponse.ok) {
-          console.error("Direct call push was not accepted:", notifyResponse.status);
-        }
-      } catch (notifyError) {
-        console.error("Direct call push failed:", notifyError);
-      }
+      // Push delivery is best-effort and is scheduled separately so a slow
+      // FCM request cannot hold up the caller's outgoing-call screen.
+      scheduleCallPush(
+        supabaseUrl,
+        anonKey,
+        jwt,
+        {
+          kind: "call",
+          call_id: String((createdCall as Record<string, unknown>).id ?? ""),
+        },
+        "Direct call",
+      );
 
       return json({ call: createdCall });
     }

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -16,12 +16,14 @@ class _CachedMediaUrl {
   const _CachedMediaUrl({required this.future, required this.expiresAt});
 }
 
-class ChatController extends ChangeNotifier {
+class ChatController extends ChangeNotifier with WidgetsBindingObserver {
   static const int messagesPageSize = 40;
 
   final ChatRepository repository;
 
-  ChatController(this.repository);
+  ChatController(this.repository) {
+    WidgetsBinding.instance.addObserver(this);
+  }
 
   final List<ChatContact> _contacts = [];
   final Map<String, List<ChatMessage>> _messages = {};
@@ -34,7 +36,12 @@ class ChatController extends ChangeNotifier {
   final Map<String, bool> _hasMoreOlder = {};
 
   RealtimeChannel? _inboxChannel;
-  bool _inboxWasDisconnected = false;
+  final Map<String, Future<void>> _conversationRefreshes = {};
+  final Map<String, Set<String>> _deletedDuringRefresh = {};
+  final Map<String, ChatMessage> _synchronizedThrough = {};
+  Future<void>? _synchronization;
+  Timer? _messageSyncTimer;
+  bool _isForeground = true;
   bool isLoading = false;
   bool _disposed = false;
   String? errorMessage;
@@ -88,6 +95,18 @@ class ChatController extends ChangeNotifier {
       await refreshContacts();
       if (_disposed) return;
       _subscribeToInbox();
+      _messageSyncTimer ??= Timer.periodic(const Duration(seconds: 15), (_) {
+        final conversationId = _activeConversationId;
+        if (_disposed || !_isForeground || conversationId == null) return;
+        unawaited(
+          _requestConversationRefresh(
+            conversationId,
+            incremental: true,
+          ).catchError((Object error) {
+            debugPrint('Chat synchronization failed: $error');
+          }),
+        );
+      });
     } catch (e) {
       errorMessage = e.toString();
     } finally {
@@ -173,40 +192,134 @@ class ChatController extends ChangeNotifier {
     return contact;
   }
 
-  /// Loads the latest 40 messages once. Re-opening an already loaded chat
-  /// does not download the same page again.
-  Future<void> openConversation(String conversationId) async {
-    if (_loadedConversations.contains(conversationId) ||
-        _initialLoadingConversations.contains(conversationId)) {
-      return;
-    }
+  Future<void> openConversation(String conversationId) =>
+      _requestConversationRefresh(conversationId);
 
-    _initialLoadingConversations.add(conversationId);
+  Future<void> _requestConversationRefresh(
+    String conversationId, {
+    bool incremental = false,
+  }) {
+    if (_disposed) return Future.value();
+    final pending = _conversationRefreshes[conversationId];
+    if (pending != null) return pending;
+
+    final refresh =
+        _refreshConversation(
+          conversationId,
+          incremental: incremental,
+        ).whenComplete(() {
+          _conversationRefreshes.remove(conversationId);
+        });
+    _conversationRefreshes[conversationId] = refresh;
+    return refresh;
+  }
+
+  Future<void> _refreshConversation(
+    String conversationId, {
+    required bool incremental,
+  }) async {
+    final initialLoad = !_loadedConversations.contains(conversationId);
+    final previous = messagesFor(conversationId).toList();
+    final oldest =
+        incremental && _synchronizedThrough.containsKey(conversationId)
+        ? _synchronizedThrough[conversationId]
+        : previous.isEmpty
+        ? null
+        : previous.first;
+    final previousIds = previous
+        .where(
+          (message) => oldest == null || _compareMessages(message, oldest) >= 0,
+        )
+        .map((message) => message.id)
+        .toSet();
+    final deletedDuringRefresh = <String>{};
+    _deletedDuringRefresh[conversationId] = deletedDuringRefresh;
+    if (initialLoad) _initialLoadingConversations.add(conversationId);
     if (!_disposed) notifyListeners();
 
     try {
-      final fetched = await repository.getMessages(
-        conversationId,
-        limit: messagesPageSize,
-      );
-      if (_disposed) return;
-      final current = _messages.putIfAbsent(conversationId, () => []);
-
-      for (final message in fetched) {
-        _addMessageIfMissing(message);
+      final fetched = <String, ChatMessage>{};
+      ChatMessage? before;
+      var reachedStart = false;
+      var hasOlderThanCache = false;
+      while (true) {
+        final page = await repository.getMessages(
+          conversationId,
+          beforeMessage: before,
+          limit: messagesPageSize,
+        );
+        if (_disposed) return;
+        reachedStart = page.length < messagesPageSize;
+        for (final message in page) {
+          if (oldest == null || _compareMessages(message, oldest) >= 0) {
+            fetched[message.id] = message;
+          } else {
+            hasOlderThanCache = true;
+          }
+        }
+        if (page.isEmpty ||
+            oldest == null ||
+            reachedStart ||
+            _compareMessages(page.first, oldest) <= 0) {
+          break;
+        }
+        if (before != null && _compareMessages(page.first, before) >= 0) {
+          throw StateError('Message pagination did not advance.');
+        }
+        before = page.first;
       }
 
-      current.sort((a, b) {
-        final byTime = a.createdAt.compareTo(b.createdAt);
-        return byTime != 0 ? byTime : a.id.compareTo(b.id);
-      });
-      _hasMoreOlder[conversationId] = fetched.length == messagesPageSize;
+      // Keep messages received through Realtime while the snapshot was loading.
+      final merged = {
+        for (final message in messagesFor(conversationId)) message.id: message,
+      };
+      for (final id in previousIds) {
+        if (!fetched.containsKey(id)) merged.remove(id);
+      }
+      ChatMessage? synchronizedThrough;
+      for (final message in fetched.values) {
+        if (deletedDuringRefresh.contains(message.id)) continue;
+        if (synchronizedThrough == null ||
+            _compareMessages(message, synchronizedThrough) > 0) {
+          synchronizedThrough = message;
+        }
+        final currentReadAt = merged[message.id]?.readAt;
+        merged[message.id] =
+            currentReadAt != null &&
+                (message.readAt == null ||
+                    currentReadAt.isAfter(message.readAt!))
+            ? message.copyWith(readAt: currentReadAt)
+            : message;
+      }
+      final messages = _messages.putIfAbsent(conversationId, () => []);
+      messages
+        ..clear()
+        ..addAll(merged.values)
+        ..sort(_compareMessages);
+      _messageIds[conversationId] = merged.keys.toSet();
+      if (initialLoad || (!incremental && reachedStart)) {
+        _hasMoreOlder[conversationId] = !reachedStart || hasOlderThanCache;
+      }
+      if (synchronizedThrough == null) {
+        _synchronizedThrough.remove(conversationId);
+      } else {
+        _synchronizedThrough[conversationId] = synchronizedThrough;
+      }
       _loadedConversations.add(conversationId);
       _notifyMessagesChanged(conversationId);
+      if (_isForeground && _activeConversationId == conversationId) {
+        _scheduleMarkRead(conversationId);
+      }
     } finally {
+      _deletedDuringRefresh.remove(conversationId);
       _initialLoadingConversations.remove(conversationId);
       if (!_disposed) notifyListeners();
     }
+  }
+
+  static int _compareMessages(ChatMessage a, ChatMessage b) {
+    final byTime = a.createdAt.compareTo(b.createdAt);
+    return byTime != 0 ? byTime : a.id.compareTo(b.id);
   }
 
   /// Fetches one older page. Returns immediately if a request is already active.
@@ -297,42 +410,42 @@ class ChatController extends ChangeNotifier {
           if (_disposed) return;
 
           if (status == RealtimeSubscribeStatus.subscribed) {
-            // Messages sent while the connection was down never arrive over
-            // Realtime, so fetch them once the channel is back.
-            if (_inboxWasDisconnected) {
-              _inboxWasDisconnected = false;
-              unawaited(_resyncAfterReconnect());
-            }
-          } else if (status == RealtimeSubscribeStatus.channelError ||
-              status == RealtimeSubscribeStatus.timedOut ||
-              status == RealtimeSubscribeStatus.closed) {
-            _inboxWasDisconnected = true;
+            unawaited(synchronizeMessages());
           }
         });
   }
 
-  Future<void> _resyncAfterReconnect() async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isForeground = state == AppLifecycleState.resumed;
+    if (_isForeground && !_disposed) unawaited(synchronizeMessages());
+  }
+
+  Future<void> synchronizeMessages() {
+    if (_disposed) return Future.value();
+    final pending = _synchronization;
+    if (pending != null) return pending;
+    final synchronization = _synchronizeMessages().whenComplete(() {
+      _synchronization = null;
+    });
+    _synchronization = synchronization;
+    return synchronization;
+  }
+
+  Future<void> _synchronizeMessages() async {
     try {
       await refreshContacts();
+    } catch (error) {
+      debugPrint('Chat inbox synchronization failed: $error');
+    }
 
-      for (final conversationId in _loadedConversations.toList()) {
-        if (_disposed) return;
-
-        final latest = await repository.getMessages(
-          conversationId,
-          limit: messagesPageSize,
-        );
-        if (_disposed) return;
-
-        var added = false;
-        for (final message in latest) {
-          added = _addMessageIfMissing(message) || added;
-        }
-
-        if (added) _notifyMessagesChanged(conversationId);
+    for (final conversationId in _loadedConversations.toList()) {
+      if (_disposed) return;
+      try {
+        await openConversation(conversationId);
+      } catch (error) {
+        debugPrint('Chat synchronization failed for $conversationId: $error');
       }
-    } catch (e) {
-      debugPrint('Chat resync after reconnect failed: $e');
     }
   }
 
@@ -457,6 +570,9 @@ class ChatController extends ChangeNotifier {
     final messageId = row['id'] as String?;
     if (messageId == null || _disposed) return;
 
+    for (final deleted in _deletedDuringRefresh.values) {
+      deleted.add(messageId);
+    }
     var removed = false;
     final changedConversations = <String>[];
     for (final entry in _messages.entries) {
@@ -594,6 +710,7 @@ class ChatController extends ChangeNotifier {
     }
 
     await repository.deleteMessageForEveryone(message);
+    _deletedDuringRefresh[conversationId]?.add(message.id);
 
     // Realtime normally removes it too, but update this device immediately
     // rather than waiting for the network event to return to the sender.
@@ -635,6 +752,8 @@ class ChatController extends ChangeNotifier {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _messageSyncTimer?.cancel();
     _markReadTimer?.cancel();
     _disposed = true;
     if (_inboxChannel != null) {

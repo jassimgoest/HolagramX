@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -260,19 +262,19 @@ class _ChatPageState extends State<ChatPage> {
 
     setState(() => isStartingCall = true);
     try {
-      await CallCoordinator.instance.requestFullScreenCallPermission();
       final call = await CallRepository().startCall(
         conversationId: conversationId,
         callType: callType,
       );
       if (!mounted) return;
-      await CallCoordinator.instance.startOutgoingSystemCall(
+      // Native outgoing-call controls are useful, but should never delay
+      // the in-app call screen while Android posts its notification.
+      unawaited(CallCoordinator.instance.startOutgoingSystemCall(
         callId: call['id'].toString(),
         peerName: widget.contact.name,
         peerAvatarUrl: widget.contact.avatarUrl,
         callType: callType,
-      );
-      if (!mounted) return;
+      ));
       await Navigator.of(context).push(
         MaterialPageRoute(
           settings: RouteSettings(name: '/call/${call['id']}'),

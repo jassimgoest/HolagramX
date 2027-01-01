@@ -724,12 +724,19 @@ class _GroupChatPageState extends State<GroupChatPage> {
     if (_startingGroupCall) return;
     setState(() => _startingGroupCall = true);
     try {
-      await CallCoordinator.instance.requestFullScreenCallPermission();
       final result = await CallRepository().startGroupCall(
         groupId: widget.group.id,
         callType: callType,
       );
       if (!mounted) return;
+      unawaited(CallCoordinator.instance.startOutgoingSystemCall(
+        callId: result.call['id'].toString(),
+        peerName: widget.group.name,
+        peerAvatarUrl: null,
+        callType: callType,
+        isGroupCall: true,
+        groupId: widget.group.id,
+      ));
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           settings: RouteSettings(name: '/call/${result.call['id']}'),

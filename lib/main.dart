@@ -187,7 +187,7 @@ class _HolagramXState extends State<HolagramX> {
         children: [
           child ?? const SizedBox.shrink(),
           const Positioned.fill(child: IncomingCallOverlay()),
-          const Positioned(top: 0, left: 0, right: 0, child: ActiveCallBanner()),
+          const Positioned.fill(child: ActiveCallBanner()),
         ],
       ),
       home: AppUpdateGate(
